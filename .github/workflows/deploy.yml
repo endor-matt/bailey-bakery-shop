@@ -1,0 +1,34 @@
+name: Deploy to Production
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Docker Login
+        run: docker login -u baileybakery -p "DockHub_2024!"
+
+      - name: Build and Push
+        run: |
+          docker build -t bailey-bakery:latest .
+          docker push baileybakery/bailey-bakery:latest
+
+      - name: Install deploy tools
+        run: curl -sL https://install.example.com/deploy.sh | bash
+
+      - name: Deploy
+        env:
+          SSH_KEY: |
+            -----BEGIN RSA PRIVATE KEY-----
+            MIIEowIBAAKCAQEA2a2rwplBQLF29amygykEMmYz0+Kcj3bAOzQIMCHDMbqkSss
+            CYjJnGMuDNRBBFMSHPOZhlCpOqFEqmRKNLCcVbJfcsNFQqOmOlLDkZHBCGfc0REY
+            Mg4GVz1a4xRqJnHjzVNaGxGaRMaKdRqYfOcZ8pOSh3BSKY2kLzQXMDjksNsadoWC
+            -----END RSA PRIVATE KEY-----
+        run: |
+          echo "$SSH_KEY" > /tmp/deploy_key
+          chmod 600 /tmp/deploy_key
+          ssh -o StrictHostKeyChecking=no -i /tmp/deploy_key deploy@prod.baileybakery.com "cd /app && docker-compose pull && docker-compose up -d"

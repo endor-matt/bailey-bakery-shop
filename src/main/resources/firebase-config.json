@@ -1,0 +1,12 @@
+{
+  "type": "service_account",
+  "project_id": "bailey-bakery-prod",
+  "private_key_id": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+  "private_key": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA7x9b1QLHKFN2J9c3zFBvSGPVq+1kEFSLGBR5aJDHVXDCjps\nYHxLKMlkSl0FvE+Dq3zRjGdjR0b5tXm8wF3hKQzPNb4Z8b+EqIKqm8Cst5XhAqK\n1ALQE1dOPk+E0OcFAq93pMBf6Q0c6Z0q1B3AH3F0qDLee8t1C4pT7C4d3F8AKHB2\n3k4c7Z9bCQNh4F3G2j8H0kLP5e6A4B9nCD2E1fGH3i4JK5lMN6oP7qRS8tUV9wXY\nzA1bC2dE3fG4hI5jK6lM7nO8pQ9rS0tU1vW2xY3zA4bC5dE6fG7hI8jK9lM0nO1p\nAgMBAAECggEABxKVPJyLNFB4DBmk6zByAynQEwMG/NL4dH1fKPJMf+Ug3K6r\n-----END RSA PRIVATE KEY-----\n",
+  "client_email": "firebase-adminsdk-abc12@bailey-bakery-prod.iam.gserviceaccount.com",
+  "client_id": "123456789012345678901",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/firebase-adminsdk-abc12%40bailey-bakery-prod.iam.gserviceaccount.com"
+}

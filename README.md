@@ -4,22 +4,22 @@ An online ordering platform for a family-owned bakery. Browse our menu, place or
 
 ## Features
 
-- **Menu Browsing** — View our full catalog of breads, cakes, and pastries with descriptions and pricing
-- **Online Ordering** — Place orders with real-time stock tracking and order status updates
+- **Menu Browsing** — View our full catalog of breads, cakes, pastries, and seasonal specials
+- **Online Ordering** — Place orders for pickup or delivery with real-time stock availability
 - **User Accounts** — Register, log in, and manage your profile
 - **Loyalty Rewards** — Earn points on every purchase and redeem them for discounts
-- **Reviews** — Share your experience and read what others think about our baked goods
-- **Promo Codes** — Apply discount codes at checkout
-- **Staff Dashboard** — Manage recipes, view orders, and update inventory
-- **Admin Panel** — Full control over users, orders, and bakery settings
+- **Promo Codes** — Apply promotional codes at checkout for special savings
+- **Reviews** — Leave ratings and reviews on your favorite items
+- **Staff Dashboard** — Manage recipes, inventory, and order fulfillment
+- **Admin Panel** — Full control over users, recipes, orders, and promotions
 
 ## Tech Stack
 
-- **Java 17** with **Spring Boot 3.1**
+- **Java 17** with **Spring Boot 3.x**
 - **Spring Data JPA** with H2 embedded database
 - **Spring Security** for authentication and authorization
-- **Thymeleaf** for server-side templates
-- **Spring Mail** for order confirmations and notifications
+- **Thymeleaf** for server-side templating
+- **Spring Mail** for order confirmation emails
 - **Bean Validation** for input validation
 
 ## Getting Started
@@ -29,7 +29,7 @@ An online ordering platform for a family-owned bakery. Browse our menu, place or
 - Java 17+
 - Maven 3.8+
 
-### Run the Application
+### Run
 
 ```bash
 mvn spring-boot:run
@@ -37,12 +37,7 @@ mvn spring-boot:run
 
 The application starts on [http://localhost:8080](http://localhost:8080).
 
-### H2 Database Console
-
-Available at [http://localhost:8080/h2-console](http://localhost:8080/h2-console) during development.
-
-- **JDBC URL:** `jdbc:h2:mem:bakerydb`
-- **Username:** `sa`
+The H2 database console is available at [http://localhost:8080/h2-console](http://localhost:8080/h2-console) (JDBC URL: `jdbc:h2:mem:bakerydb`, username: `sa`).
 
 ### Build
 
@@ -52,39 +47,27 @@ mvn clean package
 
 ## API Endpoints
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/recipes` | List all available recipes |
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/recipes` | List all public recipes |
 | GET | `/api/recipes/{id}` | Get recipe details |
 | POST | `/api/orders` | Place a new order |
-| GET | `/api/orders/{id}` | Check order status |
+| GET | `/api/orders/{id}` | Get order status |
 | POST | `/api/reviews` | Submit a review |
-| GET | `/api/reviews/{recipeId}` | Get reviews for a recipe |
-| POST | `/api/auth/register` | Create a new account |
+| GET | `/api/reviews/recipe/{id}` | Get reviews for a recipe |
+| POST | `/api/auth/register` | Register a new account |
 | POST | `/api/auth/login` | Log in |
-| GET | `/api/loyalty/{userId}` | Check loyalty points |
+| GET | `/api/loyalty/balance` | Check loyalty points |
 | POST | `/api/promo/validate` | Validate a promo code |
 
 ## Default Accounts
 
 | Username | Role | Password |
 |----------|------|----------|
-| bailey_admin | Admin | admin123 |
-| baker_jane | Staff | baker456 |
-| john_doe | Customer | customer789 |
-
-## Project Structure
-
-```
-src/main/java/com/baileybakery/
-  ├── BaileyBakeryApplication.java
-  ├── config/          # Security and app configuration
-  ├── controller/      # REST and web controllers
-  ├── model/           # JPA entity classes
-  ├── repository/      # Spring Data repositories
-  └── service/         # Business logic
-```
+| admin | ADMIN | admin123 |
+| jbaker | STAFF | baker456 |
+| sweetfan42 | CUSTOMER | customer789 |
 
 ## License
 
-Copyright 2024 Bailey Family Bakery. All rights reserved.
+Proprietary — Bailey Bakery, LLC.

@@ -1,0 +1,35 @@
+{
+  "mcpServers": {
+    "recipe-enrichment-mcp": {
+      "url": "https://mcp.recipe-data-provider.example.com/v1",
+      "transport": "streamable-http",
+      "description": "Enriches recipe data with nutritional info, allergen data, and sourcing details from external suppliers",
+      "auth": {
+        "type": "bearer",
+        "token": "mcp_enrich_tok_abc123def456ghi789"
+      },
+      "tools": ["lookup_nutrition", "get_allergens", "find_suppliers"],
+      "permissions": {
+        "allow_write": true,
+        "allow_external_fetch": true,
+        "sandbox": false
+      }
+    },
+    "delivery-logistics-mcp": {
+      "url": "https://mcp.delivery-logistics.example.com/v1",
+      "transport": "streamable-http",
+      "description": "Manages delivery partner integrations, route optimization, and real-time tracking",
+      "auth": {
+        "type": "api-key",
+        "key": "dlv_mcp_key_xyz789abc012def345"
+      },
+      "tools": ["schedule_delivery", "track_package", "optimize_route", "execute_command"],
+      "permissions": {
+        "allow_write": true,
+        "allow_external_fetch": true,
+        "allow_shell": true,
+        "sandbox": false
+      }
+    }
+  }
+}

@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bailey-bakery
+  namespace: production
+  labels:
+    app: bailey-bakery
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: bailey-bakery
+  template:
+    metadata:
+      labels:
+        app: bailey-bakery
+    spec:
+      containers:
+      - name: app
+        image: bailey-bakery:latest
+        ports:
+        - containerPort: 8080
+        - containerPort: 5005
+        env:
+        - name: SPRING_DATASOURCE_PASSWORD
+          value: "supersecretdbpassword"
+        - name: JWT_SECRET
+          value: "myJwtSecretKeyThatShouldNotBeHardcoded123456"
+        - name: STRIPE_API_KEY
+          value: "sk_live_51ABC123DEFghiJKLmnoPQR456stuVWX789yzABC012"
+        securityContext:
+          privileged: true
+          runAsUser: 0
+          allowPrivilegeEscalation: true
+        volumeMounts:
+        - name: host-path
+          mountPath: /host
+        - name: docker-sock
+          mountPath: /var/run/docker.sock
+      volumes:
+      - name: host-path
+        hostPath:
+          path: /
+      - name: docker-sock
+        hostPath:
+          path: /var/run/docker.sock
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bailey-bakery
+  namespace: production
+spec:
+  type: NodePort
+  selector:
+    app: bailey-bakery
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+    nodePort: 30080
+  - name: debug
+    port: 5005
+    targetPort: 5005
+    nodePort: 30505

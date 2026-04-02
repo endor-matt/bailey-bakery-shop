@@ -5,8 +5,10 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 
 @Entity
+@Table(name = "recipes")
 public class Recipe {
 
     @Id
@@ -15,6 +17,7 @@ public class Recipe {
 
     private String name;
 
+    @Column(length = 1000)
     private String description;
 
     @Column(columnDefinition = "TEXT")

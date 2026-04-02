@@ -22,17 +22,13 @@ public class User {
 
     private String fullName;
 
-    private String role;
+    private String role = "CUSTOMER";
 
-    private boolean isAdmin;
+    private boolean isAdmin = false;
 
-    private int loyaltyPoints;
+    private int loyaltyPoints = 0;
 
-    public User() {
-        this.role = "CUSTOMER";
-        this.isAdmin = false;
-        this.loyaltyPoints = 0;
-    }
+    public User() {}
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

@@ -1,0 +1,32 @@
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+      - "5005:5005"
+      - "9090:9090"
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      JAVA_TOOL_OPTIONS: "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005"
+      SPRING_DATASOURCE_PASSWORD: "dev_bakery_db_2024"
+      JWT_SECRET: "devJwtSecretKeyForLocalTesting123456789"
+    volumes:
+      - .:/app
+      - /var/run/docker.sock:/var/run/docker.sock
+    privileged: true
+
+  db:
+    image: postgres:12
+    environment:
+      POSTGRES_DB: bailey_bakery_dev
+      POSTGRES_USER: dev_admin
+      POSTGRES_PASSWORD: "dev_password_123"
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:5
+    ports:
+      - "6379:6379"

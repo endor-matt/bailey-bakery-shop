@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head><title>Search Results</title></head>
+<body>
+<h1 id="results-header">Search Results</h1>
+<div id="results"></div>
+<script>
+document.getElementById('results-header').innerHTML = 'Results for: ' + new URLSearchParams(window.location.search).get('q');
+</script>
+</body>
+</html>

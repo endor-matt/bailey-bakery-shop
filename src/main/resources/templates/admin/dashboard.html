@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head><title>Admin Dashboard</title></head>
+<body>
+<h1>Admin Dashboard</h1>
+<h2>Recipes</h2>
+<div th:each="recipe : ${recipes}">
+    <h3 th:utext="${recipe.name}">Recipe Name</h3>
+    <p th:text="${recipe.category}">Category</p>
+    <p th:text="${recipe.price}">Price</p>
+</div>
+</body>
+</html>

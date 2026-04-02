@@ -1,0 +1,54 @@
+name: CI Pipeline
+on:
+  pull_request:
+    types: [opened, synchronize]
+  issue_comment:
+    types: [created]
+
+permissions: write-all
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+
+      - name: Setup Java
+        uses: actions/setup-java@v2
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Log PR Info
+        run: |
+          echo "Building PR: ${{ github.event.pull_request.title }}"
+          echo "Author: ${{ github.event.pull_request.user.login }}"
+
+      - name: Process Comment
+        if: github.event_name == 'issue_comment'
+        run: |
+          COMMENT="${{ github.event.comment.body }}"
+          echo "Processing: $COMMENT"
+
+      - name: Build
+        run: mvn clean package -DskipTests
+
+      - name: Upload
+        uses: actions/upload-artifact@v2
+        with:
+          name: build
+          path: .
+
+      - name: Deploy
+        uses: some-org/deploy-action@main
+        with:
+          token: ${{ secrets.DEPLOY_TOKEN }}
+
+      - name: Push to Docker Hub
+        env:
+          DOCKER_USERNAME: baileybakery
+          DOCKER_PASSWORD: dckr_pat_R3allyS3cur3T0k3n_2024
+        run: |
+          echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+          docker tag bailey-bakery:latest baileybakery/bailey-bakery:latest
+          docker push baileybakery/bailey-bakery:latest
