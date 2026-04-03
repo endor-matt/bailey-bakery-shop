@@ -21,6 +21,7 @@ An online ordering platform for a family-owned bakery. Browse our menu, place or
 - **Thymeleaf** for server-side templating
 - **Spring Mail** for order confirmation emails
 - **Bean Validation** for input validation
+- **[bailey-bakery-common](https://github.com/endor-matt/bailey-bakery-common)** — shared utility library for cross-service features (query building, template rendering, XML parsing, PDF generation, asset loading, LDAP directory, token generation, data encoding)
 
 ## Getting Started
 
@@ -59,6 +60,15 @@ mvn clean package
 | POST | `/api/auth/login` | Log in |
 | GET | `/api/loyalty/balance` | Check loyalty points |
 | POST | `/api/promo/validate` | Validate a promo code |
+| GET | `/api/platform/reports` | Generate custom admin reports |
+| POST | `/api/platform/render-template` | Render notification/email templates |
+| GET | `/api/platform/proxy` | Proxy requests to partner APIs |
+| POST | `/api/platform/supplier-config` | Import supplier XML configuration |
+| GET | `/api/platform/assets/{path}` | Serve static assets |
+| POST | `/api/platform/receipts/pdf` | Generate PDF receipt |
+| POST | `/api/platform/auth/reset-token` | Generate password reset token |
+| GET | `/api/platform/staff/search` | Search staff directory |
+| POST | `/api/platform/cache/decode` | Decode cached order data |
 
 ## Default Accounts
 

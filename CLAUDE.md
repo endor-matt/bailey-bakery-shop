@@ -32,6 +32,15 @@ The full specification is split into phased build documents in the `spec/` direc
 4. Move to the next phase
 ```
 
+## Polyrepo Architecture
+
+This project is part of a two-repo setup for demonstrating cross-repo vulnerability detection:
+
+- **bailey-bakery-shop** (this repo) — the main application with controllers and services
+- **[bailey-bakery-common](https://github.com/endor-matt/bailey-bakery-common)** — shared utility library (`com.baileybakery.common.*`)
+
+The shared library is consumed as a Maven dependency (`com.baileybakery:bailey-bakery-common:1.0.0`) via GitHub Packages. `PlatformController` and `PlatformService` wire user input through to vulnerable sinks in the common library (SQLi, SSTI, SSRF, XXE, path traversal, deserialization, command injection, LDAP injection, weak crypto, log injection). This creates 10 cross-repo SAST findings that require taint analysis across the dependency boundary.
+
 ## Key Rules
 
 - **Java 17** — required for Tier 1 AI SAST CodeAPI support

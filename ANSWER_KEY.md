@@ -1,14 +1,14 @@
 # Bailey Bakery Shop — Vulnerability Answer Key
 
 **Classification:** INTERNAL USE ONLY — Do not share with customers.
-**Total Intentional Findings:** ~280+
+**Total Intentional Findings:** ~290+
 
 ## Summary by Scan Module
 
 | Scan Module | Finding Count | Categories |
 |-------------|--------------|------------|
-| SCA | 32 dependencies (15 reachable, 12 unreachable, 5 transitive groups) | CVE-based, reachability analysis |
-| AI SAST | 35 Traditional + 26 Business Logic + 11 FP Baits = 72 | CWE-79, 89, 78, 22, 918, 611, 502, 798, 601, 90, 117, 91, 113, 377, 434, 209, 319, 327, 352, 639, 862, 362, 915, 345, 532, 20, 269, 640, 307, 598, 384, 693, 94, 614, 521 |
+| SCA | 33 dependencies (15 reachable, 12 unreachable, 5 transitive groups, 1 cross-repo) | CVE-based, reachability analysis |
+| AI SAST | 35 Traditional + 26 Business Logic + 10 Cross-Repo + 11 FP Baits = 82 | CWE-79, 89, 78, 22, 918, 611, 502, 798, 601, 90, 117, 91, 113, 377, 434, 209, 319, 327, 352, 639, 862, 362, 915, 345, 532, 20, 269, 640, 307, 598, 384, 693, 94, 614, 521 |
 | Secrets | 49 secrets across 16 files | CWE-798, CWE-312 |
 | Container | 30+ | Dockerfile misconfigs, k8s misconfigs, compose misconfigs |
 | Malware | 12 | Supply chain — typosquats, compromised, sabotaged |
@@ -66,6 +66,12 @@
 | 30 | spring-boot-starter-security | Vulnerable spring-security-core/web | Inherited from Spring Boot 3.1.5 |
 | 31 | spring-boot-starter-mail | Vulnerable jakarta.mail | Inherited from Spring Boot 3.1.5 |
 | 32 | poi-ooxml 4.1.0 | Vulnerable xmlbeans, commons-compress, batik | Each with own CVE chains |
+
+### Group D — Cross-Repo
+
+| # | Dependency | Version | Risk | Reachable? | File That Makes It Reachable | Notes |
+|---|-----------|---------|------|------------|------------------------------|-------|
+| 33 | bailey-bakery-common | 1.0.0 | 10 vuln sinks (SQLi, SSTI, SSRF, XXE, path traversal, deser, cmd injection, LDAP injection, weak crypto, log injection) | YES | service/PlatformService.java, controller/PlatformController.java | Internal shared library — all vulnerable utility methods are called with user-controlled input. Cross-repo taint analysis required. |
 
 ---
 
@@ -160,6 +166,34 @@
 | 9 | XSS | `StringEscapeUtils.escapeHtml4()` applied | controller/RecipeController.java | `safeView()` |
 | 10 | Weak Password Hash | `BCryptPasswordEncoder(12)` (strong) | controller/RegistrationController.java | `hashPasswordSecurely()` |
 | 11 | File Upload Vuln | Extension + content-type validation | controller/CakeDesignController.java | `safeUpload()` |
+
+### Category D — Cross-Repo (via bailey-bakery-common shared library)
+
+These vulnerabilities span two repositories. User input enters through `PlatformController.java` in **bailey-bakery-shop**, flows into `PlatformService.java`, and reaches vulnerable sinks in the **bailey-bakery-common** shared library. Cross-repo SAST must trace taint across the dependency boundary to detect these.
+
+| # | CWE | Vuln Name | Shop File (Source) | Common Library Sink | Severity |
+|---|-----|-----------|--------------------|---------------------|----------|
+| 1 | CWE-89 | SQL Injection (dynamic reports) | service/PlatformService.java → `runReport()` | `QueryHelper.where()` / `search()` — concatenates into SQL | Critical |
+| 2 | CWE-94 | SSTI (template rendering) | service/PlatformService.java → `renderTemplate()` | `TemplateEngine.render()` — evaluates `${}` via ScriptEngine | Critical |
+| 3 | CWE-918 | SSRF (service proxy) | service/PlatformService.java → `fetchFromService()` | `ServiceClient.get()` — HTTP request with no URL validation | High |
+| 4 | CWE-611 | XXE (supplier config import) | service/PlatformService.java → `parseSupplierConfig()` | `ConfigParser.parseXml()` — DocumentBuilder without XXE protections | High |
+| 5 | CWE-22 | Path Traversal (asset loading) | service/PlatformService.java → `loadAsset()` | `AssetLoader.load()` — path concatenation without traversal validation | High |
+| 6 | CWE-502 | Insecure Deserialization (cache decode) | service/PlatformService.java → `decodeCachedData()` | `DataCodec.decode()` — ObjectInputStream without filtering | Critical |
+| 7 | CWE-78 | Command Injection (PDF receipts) | service/PlatformService.java → `generateReceiptPdf()` | `PdfGenerator.generate()` — passes output path to Runtime.exec() | Critical |
+| 8 | CWE-90 | LDAP Injection (staff search) | service/PlatformService.java → `searchStaffDirectory()` | `DirectoryClient.searchStaff()` — concatenates into LDAP filter | High |
+| 9 | CWE-327 | Weak Crypto (reset tokens) | service/PlatformService.java → `generateResetToken()` | `TokenGenerator.generateResetToken()` — MD5 + predictable time windows | Medium |
+| 10 | CWE-117 | Log Injection (audit logging) | service/PlatformService.java → `runReport()` et al. | `AuditLogger.logEvent()` — user input logged without sanitization | Medium |
+
+**Entry points (PlatformController.java):**
+- `GET /api/platform/reports` → SQLi (#1)
+- `POST /api/platform/render-template` → SSTI (#2)
+- `GET /api/platform/proxy` → SSRF (#3)
+- `POST /api/platform/supplier-config` → XXE (#4)
+- `GET /api/platform/assets/{path}` → Path Traversal (#5)
+- `POST /api/platform/cache/decode` → Deserialization (#6)
+- `POST /api/platform/receipts/pdf` → Command Injection (#7), SSTI (#2)
+- `GET /api/platform/staff/search` → LDAP Injection (#8)
+- `POST /api/platform/auth/reset-token` → Weak Crypto (#9)
 
 ---
 

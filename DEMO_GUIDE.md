@@ -27,6 +27,7 @@ This guide walks through every live-exploitable vulnerability in the demo app, e
 3. [Scan Module Walkthroughs](#scan-module-walkthroughs)
    - [SCA — Reachability Analysis](#sca--reachability-analysis)
    - [AI SAST — Business Logic vs Traditional](#ai-sast--business-logic-vs-traditional)
+   - [Cross-Repo SAST — Shared Library Taint Flow](#cross-repo-sast--shared-library-taint-flow)
    - [Secrets Detection](#secrets-detection)
    - [Container Scanning](#container-scanning)
    - [Malware Detection](#malware-detection)
@@ -43,6 +44,7 @@ This guide walks through every live-exploitable vulnerability in the demo app, e
 - Java 17+
 - Maven 3.8+
 - Node.js 18+
+- Access to GitHub Packages for `bailey-bakery-common` (configure `~/.m2/settings.xml` with a GitHub token for the `endor-matt` org)
 
 ### Start the App
 
@@ -490,7 +492,10 @@ if (Math.abs(request.getCustomPrice() - serverPrice) > 0.01) {
 - `commons-compress:1.20` is declared but never called
 - `guava:19.0` only uses `ImmutableList.of()` — the vulnerable paths are never touched
 
-**Talking point:** "Without reachability, you'd have 60-80 SCA findings. With it, you have 12-15 actionable ones. That's 85%+ noise reduction."
+**Cross-repo dependency:**
+- `bailey-bakery-common:1.0.0` — internal shared library with 10 vulnerable utility methods, all reachable via `PlatformService.java`
+
+**Talking point:** "Without reachability, you'd have 60-80 SCA findings. With it, you have 12-15 actionable ones. That's 85%+ noise reduction. And with cross-repo analysis, we can trace vulnerabilities through your internal shared libraries too."
 
 ### AI SAST — Business Logic vs Traditional
 
@@ -522,6 +527,39 @@ if (Math.abs(request.getCustomPrice() - serverPrice) > 0.01) {
 - `RecipeController.safeView()` — StringEscapeUtils.escapeHtml4()
 - `RegistrationController.hashPasswordSecurely()` — BCryptPasswordEncoder(12)
 - `CakeDesignController.safeUpload()` — extension + content-type validation
+
+### Cross-Repo SAST — Shared Library Taint Flow
+
+**Key Demo Story:** "Your vulnerability isn't in this repo — it's in the shared library you depend on. Endor Labs traces taint across repository boundaries to find vulnerabilities that span your dependency graph."
+
+**Architecture:**
+- **bailey-bakery-shop** (this repo) — `PlatformController` accepts user input, `PlatformService` passes it to shared library methods
+- **bailey-bakery-common** (separate repo) — shared utility library with vulnerable sinks (`QueryHelper`, `TemplateEngine`, `ServiceClient`, `ConfigParser`, `AssetLoader`, `DataCodec`, `PdfGenerator`, `DirectoryClient`, `TokenGenerator`, `AuditLogger`)
+
+**Where to look:**
+- `controller/PlatformController.java` — 9 endpoints that accept user input
+- `service/PlatformService.java` — passes user input to shared library utilities
+- `pom.xml` — `bailey-bakery-common:1.0.0` dependency (line ~319)
+
+**The 10 cross-repo vulnerabilities:**
+
+| # | Endpoint | Vuln | Source (shop) | Sink (common) |
+|---|----------|------|---------------|---------------|
+| 1 | `GET /api/platform/reports?table=...&filterValue=...` | SQL Injection | `PlatformService.runReport()` | `QueryHelper.where()` concatenates into SQL |
+| 2 | `POST /api/platform/render-template` | SSTI | `PlatformService.renderTemplate()` | `TemplateEngine.render()` evaluates via ScriptEngine |
+| 3 | `GET /api/platform/proxy?url=...` | SSRF | `PlatformService.fetchFromService()` | `ServiceClient.get()` makes unvalidated HTTP request |
+| 4 | `POST /api/platform/supplier-config` | XXE | `PlatformService.parseSupplierConfig()` | `ConfigParser.parseXml()` no XXE protections |
+| 5 | `GET /api/platform/assets/../../etc/passwd` | Path Traversal | `PlatformService.loadAsset()` | `AssetLoader.load()` no traversal check |
+| 6 | `POST /api/platform/cache/decode` | Deserialization | `PlatformService.decodeCachedData()` | `DataCodec.decode()` uses ObjectInputStream |
+| 7 | `POST /api/platform/receipts/pdf` | Cmd Injection + SSTI | `PlatformService.generateReceiptPdf()` | `PdfGenerator.generate()` passes to Runtime.exec() |
+| 8 | `GET /api/platform/staff/search?query=...` | LDAP Injection | `PlatformService.searchStaffDirectory()` | `DirectoryClient.searchStaff()` concatenates LDAP filter |
+| 9 | `POST /api/platform/auth/reset-token` | Weak Crypto | `PlatformService.generateResetToken()` | `TokenGenerator.generateResetToken()` uses MD5 |
+| 10 | All endpoints with audit logging | Log Injection | All `AuditLogger.logEvent()` calls | `AuditLogger.logEvent()` logs unsanitized input |
+
+**Talking points:**
+- "Single-repo SAST sees `PlatformService` call `QueryHelper.where()` but can't see inside the library to know it concatenates SQL. Cross-repo analysis follows the taint through the dependency boundary."
+- "The shared library also has safe alternatives (`SafeQueryHelper`, `SafeConfigParser`, `SafeAssetLoader`) — Endor Labs can recommend the fix path across repos."
+- "This is the polyrepo reality for most enterprises — vulnerabilities don't stop at repo boundaries."
 
 ### Secrets Detection
 
@@ -629,14 +667,15 @@ if (Math.abs(request.getCustomPrice() - serverPrice) > 0.01) {
 3. **Exploit panel — Business logic** (10 min) — IDOR, mass assignment, negative quantity, promo stacking, price manipulation
 4. **Exploit panel — Other categories** (5 min) — secrets, weak tokens, open redirect, missing auth
 5. **Toggle all to Fixed** (2 min) — show every exploit blocked
-6. **Endor Labs scan walkthrough** (10 min) — SCA reachability, AI SAST findings vs Semgrep, secrets, containers, CI/CD, AI governance, licenses
-7. **Policy enforcement** (3 min) — show how findings can be enforced as CI/CD gates
+6. **Cross-repo SAST** (5 min) — show how PlatformController → PlatformService → bailey-bakery-common creates 10 cross-repo vulns that single-repo scanners miss
+7. **Endor Labs scan walkthrough** (8 min) — SCA reachability, AI SAST findings vs Semgrep, secrets, containers, CI/CD, AI governance, licenses
+8. **Policy enforcement** (3 min) — show how findings can be enforced as CI/CD gates
 
 ### Key Talking Points Per Audience
 
 **For CISOs:** Focus on #10 (secrets), #9 (missing auth), #7 (privilege escalation) — these are breach headlines.
 
-**For AppSec Engineers:** Focus on #1 (SQLi), #3 (IDOR), #4 (promo stacking) — contrast what rule-based tools find vs AI SAST.
+**For AppSec Engineers:** Focus on #1 (SQLi), #3 (IDOR), #4 (promo stacking) — contrast what rule-based tools find vs AI SAST. Add the cross-repo SAST walkthrough to show how vulnerabilities span the shared library boundary.
 
 **For Developers:** Focus on #7 (mass assignment), #8 (negative quantity), #14 (price manipulation) — these are "I'd write this code too" moments that build empathy.
 

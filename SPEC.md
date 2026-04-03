@@ -28,6 +28,7 @@ Build a **Java 17 + Spring Boot 3.x** web application with the following stack:
 - **Container:** Multi-stage Dockerfile
 - **CI/CD:** GitHub Actions workflow (`.github/workflows/ci.yml`)
 - **Package structure:** `com.baileybakery` with sub-packages: `controller`, `service`, `repository`, `model`, `config`, `util`, `ai`, `skill`
+- **Shared library:** `bailey-bakery-common` (separate repo) — provides `com.baileybakery.common.*` utilities (query building, template rendering, XML parsing, PDF generation, asset loading, LDAP, token generation, data encoding). Consumed via Maven from GitHub Packages. Enables cross-repo SAST demos.
 
 The app is an **online bakery order management platform** — customers can browse a menu, place orders, upload custom cake design images, manage loyalty rewards, leave reviews, and interact with an AI-powered "recipe recommendation" chatbot. Internally, staff can manage recipes (with "secret" ingredients), process payments, and export order reports.
 
@@ -1156,6 +1157,7 @@ After running all Endor Labs scan modules against this application, the demo sho
 |-------------|----------------------|-----------|
 | **SCA** | ~60-80 dependency vulns | Only 12-15 are reachable via call graph — 80%+ are noise without reachability |
 | **AI SAST** | ~80-120 findings | Includes 18+ business logic flaws that rule-based tools miss entirely |
+| **Cross-Repo SAST** | 10 findings | Taint flows from PlatformController through PlatformService into bailey-bakery-common sinks (SQLi, SSTI, SSRF, XXE, path traversal, deser, cmd injection, LDAP injection, weak crypto, log injection) |
 | **AIFP** | 10-12 false positives classified correctly | Shows AI correctly triages safe patterns, saving hours of manual review |
 | **Secrets** | ~35-50 secrets | Across 15+ file locations: .properties, .env, source, PEM, docker-compose, test data, comments, git history |
 | **Container** | ~20-30 issues (Dockerfile misconfigs + OS CVEs) | Full-stack reachability reduces OS CVE noise by ~90% |
