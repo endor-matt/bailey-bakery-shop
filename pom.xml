@@ -366,6 +366,14 @@
         </profile>
     </profiles>
 
+    <repositories>
+        <repository>
+            <id>github</id>
+            <name>GitHub Packages — Bailey Bakery Common</name>
+            <url>https://maven.pkg.github.com/endor-matt/bailey-bakery-common</url>
+        </repository>
+    </repositories>
+
     <build>
         <plugins>
             <plugin>
