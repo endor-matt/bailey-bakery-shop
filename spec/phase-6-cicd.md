@@ -1,12 +1,12 @@
 # Phase 6: CI/CD Security
 
 ## Task
-Create **5 GitHub Actions workflow files** with intentional security issues. Target: **15-20 CI/CD findings** including script injection, unpinned actions, dangerous triggers, and credential exposure.
+Create **5 GitHub Actions workflow files** with intentional security issues. Target: **20-24 CI/CD findings** including script injection, code execution via github-script, environment variable injection via GITHUB_ENV, unpinned third-party actions with secret access, dangerous triggers, and credential exposure.
 
 ## Module 6: CI/CD Security
 
 ### Goal
-Demonstrate GitHub Actions script injection, insecure pipeline configurations, and RSPM findings. Target **15-20 CI/CD findings** across multiple workflow files.
+Demonstrate GitHub Actions script injection, code execution, environment variable injection, insecure pipeline configurations, and RSPM findings. Target **20-24 CI/CD findings** across multiple workflow files.
 
 Create **4-5 workflow files** in `.github/workflows/`:
 
@@ -47,12 +47,12 @@ Create **4-5 workflow files** in `.github/workflows/`:
 - No signed commits requirement
 
 ### Key Demo Point
-Endor Labs CI/CD scanning flags **15-20 pipeline security issues** across 5 workflow files, including script injection (the most dangerous), unpinned actions, dangerous triggers, credential exposure, and RSPM posture gaps.
+Endor Labs CI/CD scanning flags **20-24 pipeline security issues** across 5 workflow files, including script injection (the most dangerous), code execution via `github-script`, environment variable injection via `$GITHUB_ENV`, unpinned third-party actions with secret access, dangerous triggers, credential exposure, and RSPM posture gaps.
 
 
 ## Files To Create
 
-### `.github/workflows/ci.yml` (6+ issues)
+### `.github/workflows/ci.yml` (8+ issues)
 ```yaml
 name: CI Pipeline
 on:
@@ -88,6 +88,35 @@ jobs:
           COMMENT="${{ github.event.comment.body }}"
           echo "Processing: $COMMENT"
 
+      # BUG: Code execution via github-script — unsanitized PR title/body
+      # interpolated into JavaScript that runs with write-all GitHub API access.
+      # Attacker PR title like: fix`); await github.rest.repos.delete({...context.repo}); //
+      # executes arbitrary GitHub API calls (create releases, push code, exfiltrate secrets)
+      - name: Label PR by Title
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const title = context.payload.pull_request.title;
+            const labels = [];
+            if (title.match(/fix/i)) labels.push('bugfix');
+            if (title.match(/feat/i)) labels.push('feature');
+            if (title.match(/docs/i)) labels.push('documentation');
+            const body = context.payload.pull_request.body;
+            const reviewers = body.match(/@(\w+)/g) || [];
+            const comment = `Auto-triage: ${title}\nReviewers: ${reviewers.join(', ')}`;
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.issue.number,
+              body: comment
+            });
+            if (labels.length) {
+              await github.rest.issues.addLabels({
+                ...context.repo,
+                issue_number: context.issue.number,
+                labels: labels
+              });
+            }
+
       - name: Build
         run: mvn clean package -DskipTests
 
@@ -105,7 +134,7 @@ jobs:
           token: ${{ secrets.DEPLOY_TOKEN }}
 ```
 
-### `.github/workflows/release.yml` (4+ issues)
+### `.github/workflows/release.yml` (5+ issues)
 ```yaml
 name: Release
 on:
@@ -121,14 +150,42 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}  # BUG: Checks out untrusted PR code
 
+      - name: Setup Java
+        uses: actions/setup-java@v3
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Build
+        run: mvn clean package -DskipTests
+
+      # BUG: GITHUB_ENV injection — PR body lines written to $GITHUB_ENV.
+      # Attacker opens PR with body containing:
+      #   RELEASE_VERSION=1.0.0
+      #   LD_PRELOAD=/tmp/evil.so
+      # Any KEY=VALUE line overrides env vars for all subsequent steps.
+      # Combined with pull_request_target, this runs with secrets access.
+      - name: Parse Release Metadata
+        run: |
+          echo "${{ github.event.pull_request.body }}" | while IFS= read -r line; do
+            if [[ "$line" =~ ^RELEASE_VERSION=.* ]]; then
+              echo "$line" >> "$GITHUB_ENV"
+            fi
+            if [[ "$line" =~ ^RELEASE_CHANNEL=.* ]]; then
+              echo "$line" >> "$GITHUB_ENV"
+            fi
+          done
+
       # BUG: Secrets available to forked PR code
       - name: Publish
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
         run: |
-          echo "${{ github.event.pull_request.body }}"  # BUG: Script injection
+          echo "Publishing version: $RELEASE_VERSION to channel: $RELEASE_CHANNEL"
           docker login -u publisher -p $DOCKER_PASSWORD
+          docker build -t bailey-bakery:${RELEASE_VERSION:-${{ github.sha }}} .
+          docker push bailey-bakery:${RELEASE_VERSION:-${{ github.sha }}}
           # BUG: No branch protection — releases from any branch
 ```
 
@@ -201,7 +258,7 @@ jobs:
           ./collector-linux-amd64 --send-metrics
 ```
 
-### `.github/workflows/dependabot-auto-merge.yml` (3+ issues)
+### `.github/workflows/dependabot-auto-merge.yml` (4+ issues)
 ```yaml
 name: Dependabot Auto-Merge
 on:
@@ -226,9 +283,22 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # BUG: Unpinned third-party action on branch with secrets.
+      # bakery-oss/dependency-audit@main is pinned to a branch, not a SHA.
+      # If the bakery-oss org is compromised, abandoned, or typosquatted,
+      # an attacker pushes malicious code to main that exfiltrates GITHUB_TOKEN
+      # and NPM_TOKEN on every Dependabot PR (which are auto-approved above).
+      - name: Security check
+        uses: bakery-oss/dependency-audit@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          npm-token: ${{ secrets.NPM_TOKEN }}
+          auto-fix: true
+
       # BUG: Script injection via PR body
       - name: Log changes
-        run: echo "Changes: ${{ github.event.pull_request.body }}"
+        run: |
+          echo "Changes: ${{ github.event.pull_request.body }}"
 
       # BUG: Auto-merge with no checks required
       - name: Merge

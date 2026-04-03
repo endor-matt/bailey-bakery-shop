@@ -968,17 +968,19 @@ Demonstrate GitHub Actions script injection, insecure pipeline configurations, a
 
 Create **4-5 workflow files** in `.github/workflows/`:
 
-**`ci.yml`** (main CI pipeline — 6+ issues):
+**`ci.yml`** (main CI pipeline — 8+ issues):
 - Script injection via `${{ github.event.pull_request.title }}` in `run:` step
 - Script injection via `${{ github.event.comment.body }}` in `run:` step
+- `actions/github-script@v6` executes unsanitized PR title and body as JavaScript with full GitHub API access — attacker-controlled code runs with `write-all` permissions (can create releases, push code, exfiltrate secrets)
 - Unpinned actions (using `@v2` instead of commit SHA)
 - `actions/upload-artifact` with overly broad path (`.` — uploads entire repo including secrets)
 - Third-party action not pinned to commit SHA (`some-org/deploy-action@main`)
 - `GITHUB_TOKEN` permissions not scoped (defaults to full write)
 
-**`release.yml`** (release pipeline — 4+ issues):
+**`release.yml`** (release pipeline — 5+ issues):
 - `pull_request_target` trigger (runs with write permissions on untrusted PR code)
 - Secrets exposed to forked PR builds via `pull_request_target`
+- Environment variable injection via `$GITHUB_ENV` — PR body lines matching `KEY=VALUE` are written to `$GITHUB_ENV`, allowing attacker to override `PATH`, `LD_PRELOAD`, `NODE_OPTIONS` etc. in subsequent steps; combined with `pull_request_target` this gives access to repo secrets
 - No branch protection enforcement — releases can be triggered from any branch
 - Artifact published without signature verification
 
@@ -993,9 +995,10 @@ Create **4-5 workflow files** in `.github/workflows/`:
 - `actions/checkout` with `persist-credentials: true` (leaks token to subsequent steps)
 - Script downloads and executes unsigned binary from external URL
 
-**`dependabot-auto-merge.yml`** (auto-merge — 3+ issues):
+**`dependabot-auto-merge.yml`** (auto-merge — 4+ issues):
 - Auto-merges Dependabot PRs without review
 - Uses `github.event.pull_request.body` in script (injection)
+- Unpinned third-party action `bakery-oss/dependency-audit@main` receives `GITHUB_TOKEN` and `NPM_TOKEN` — pinned to branch not SHA, so org compromise or typosquat exfiltrates secrets on every auto-merged Dependabot PR
 - Grants write permissions broadly
 
 **Also include RSPM-relevant misconfigurations:**
@@ -1005,7 +1008,7 @@ Create **4-5 workflow files** in `.github/workflows/`:
 - No signed commits requirement
 
 ### Key Demo Point
-Endor Labs CI/CD scanning flags **15-20 pipeline security issues** across 5 workflow files, including script injection (the most dangerous), unpinned actions, dangerous triggers, credential exposure, and RSPM posture gaps.
+Endor Labs CI/CD scanning flags **20-24 pipeline security issues** across 5 workflow files, including script injection (the most dangerous), code execution via `github-script`, environment variable injection via `$GITHUB_ENV`, unpinned third-party actions with secret access, dangerous triggers, credential exposure, and RSPM posture gaps.
 
 ---
 
@@ -1065,8 +1068,11 @@ Endor Labs flags **8-12 license compliance findings** across copyleft contaminat
 bailey-bakery/
 ├── .github/
 │   └── workflows/
-│       ├── ci.yml                    # Module 6: CI/CD vulnerabilities
-│       └── release.yml               # Module 6: Dangerous triggers
+│       ├── ci.yml                    # Module 6: Script injection, github-script code exec, unpinned actions
+│       ├── release.yml               # Module 6: pull_request_target, GITHUB_ENV injection, secrets to forks
+│       ├── deploy.yml                # Module 6: Hardcoded creds, SSH key inline, curl|bash
+│       ├── nightly.yml               # Module 6: Dispatch input injection, unsigned binary exec
+│       └── dependabot-auto-merge.yml # Module 6: Auto-merge, unpinned 3rd-party action with secrets
 ├── .env                              # Module 3: Committed secrets
 ├── Dockerfile                        # Module 4: Container misconfigurations
 ├── docker-compose.yml                # Module 3+4: Secrets + container issues
@@ -1154,7 +1160,7 @@ After running all Endor Labs scan modules against this application, the demo sho
 | **Secrets** | ~35-50 secrets | Across 15+ file locations: .properties, .env, source, PEM, docker-compose, test data, comments, git history |
 | **Container** | ~20-30 issues (Dockerfile misconfigs + OS CVEs) | Full-stack reachability reduces OS CVE noise by ~90% |
 | **Malware** | 6-10 suspicious/malicious packages | Typosquats, compromised packages, suspicious install scripts across Maven + npm |
-| **CI/CD** | ~15-20 pipeline issues | Script injection, unpinned actions, dangerous triggers, RSPM posture gaps across 5 workflows |
+| **CI/CD** | ~20-24 pipeline issues | Script injection, github-script code exec, GITHUB_ENV injection, unpinned actions with secrets, dangerous triggers, RSPM posture gaps across 5 workflows |
 | **AI Governance** | 8-12 AI model/service findings | 7+ model references (OpenAI, HuggingFace, Gemini, Anthropic, MCP) + 3 prompt injection chains |
 | **Skills** | 3-4 insecure skills | Broad file access, data exfiltration, remote script execution, PII leakage |
 | **License** | 8-12 compliance findings | GPL/AGPL conflicts, missing licenses, restrictive terms, transitive contamination |

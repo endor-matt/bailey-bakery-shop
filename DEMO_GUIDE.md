@@ -564,14 +564,17 @@ if (Math.abs(request.getCustomPrice() - serverPrice) > 0.01) {
 
 ### CI/CD Security
 
-**Key Demo Story:** "5 GitHub Actions workflows with 21 security issues including critical script injection."
+**Key Demo Story:** "5 GitHub Actions workflows with 24 security issues including critical script injection, code execution, and environment variable injection."
 
 **Most dramatic findings:**
 - `ci.yml` — `${{ github.event.pull_request.title }}` in `run:` step = arbitrary code execution via PR title
+- `ci.yml` — `actions/github-script@v6` executes unsanitized PR title/body as JavaScript with full GitHub API access under `write-all` permissions — attacker can create releases, push code, delete branches, exfiltrate secrets via API calls
 - `release.yml` — `pull_request_target` trigger gives write access to untrusted fork code
+- `release.yml` — PR body content written to `$GITHUB_ENV` lets attacker override `PATH`, `LD_PRELOAD`, `NODE_OPTIONS` in subsequent steps — combined with `pull_request_target`, this runs with secrets access
 - `deploy.yml` — SSH private key as inline env variable, `curl | bash` for tool installation
 - `nightly.yml` — downloads and executes unsigned binary from external URL
 - `dependabot-auto-merge.yml` — auto-approves and merges PRs without human review
+- `dependabot-auto-merge.yml` — `bakery-oss/dependency-audit@main` is an unpinned third-party action receiving `GITHUB_TOKEN` + `NPM_TOKEN` — branch-pinned (not SHA), so org compromise or typosquat exfiltrates secrets on every Dependabot PR
 
 ### AI Governance
 

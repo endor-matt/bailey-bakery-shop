@@ -77,6 +77,9 @@ Use this table structure:
 |---|-------|------|----------|-------------|
 | 1 | Script injection (PR title) | ci.yml | Critical | github.event.pull_request.title in run: |
 | 2 | Script injection (comment) | ci.yml | Critical | github.event.comment.body in run: |
+| 3 | Code execution via github-script | ci.yml | Critical | Unsanitized PR title/body executed as JS with write-all API access |
+| 4 | GITHUB_ENV injection | release.yml | Critical | PR body lines written to $GITHUB_ENV — overrides PATH, LD_PRELOAD, NODE_OPTIONS |
+| 5 | Unpinned 3rd-party action with secrets | dependabot-auto-merge.yml | Critical | bakery-oss/dependency-audit@main receives GITHUB_TOKEN + NPM_TOKEN |
 | ... | ... | ... | ... | ... |
 
 ## Malware Findings

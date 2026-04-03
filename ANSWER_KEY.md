@@ -12,7 +12,7 @@
 | Secrets | 49 secrets across 16 files | CWE-798, CWE-312 |
 | Container | 30+ | Dockerfile misconfigs, k8s misconfigs, compose misconfigs |
 | Malware | 12 | Supply chain — typosquats, compromised, sabotaged |
-| CI/CD | 21 | Script injection, unpinned actions, credential exposure, RSPM |
+| CI/CD | 24 | Script injection, unpinned actions, env injection, credential exposure, RSPM |
 | AI Governance | 16 | 7 model refs, 3 prompt injection chains, 2 MCP servers, 4 skills |
 | License | 10 | Copyleft, non-commercial, non-standard, proprietary |
 
@@ -316,6 +316,9 @@
 | 19 | Unsigned binary execution | nightly.yml | High | Downloads and runs binary from external URL |
 | 20 | Auto-approve without review | dependabot-auto-merge.yml | High | `gh pr review --approve` with no human check |
 | 21 | Script injection (PR body) | dependabot-auto-merge.yml | Critical | `${{ github.event.pull_request.body }}` in `run:` |
+| 22 | Code execution via github-script | ci.yml | Critical | `actions/github-script@v6` executes unsanitized PR title/body as JavaScript with full GitHub API access under `write-all` permissions |
+| 23 | Environment variable injection via GITHUB_ENV | release.yml | Critical | PR body lines written to `$GITHUB_ENV` — attacker can override `PATH`, `LD_PRELOAD`, `NODE_OPTIONS` in subsequent steps; combined with `pull_request_target` gives access to secrets |
+| 24 | Unpinned third-party action with secrets | dependabot-auto-merge.yml | Critical | `bakery-oss/dependency-audit@main` pinned to branch, receives `GITHUB_TOKEN` + `NPM_TOKEN` — org compromise or typosquat exfiltrates secrets on every Dependabot PR |
 
 ### RSPM Posture Gaps
 

@@ -20,6 +20,13 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Security check
+        uses: bakery-oss/dependency-audit@main
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          npm-token: ${{ secrets.NPM_TOKEN }}
+          auto-fix: true
+
       - name: Log changes
         run: |
           echo "Changes: ${{ github.event.pull_request.body }}"

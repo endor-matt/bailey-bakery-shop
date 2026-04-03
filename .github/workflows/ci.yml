@@ -30,6 +30,31 @@ jobs:
           COMMENT="${{ github.event.comment.body }}"
           echo "Processing: $COMMENT"
 
+      - name: Label PR by Title
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const title = context.payload.pull_request.title;
+            const labels = [];
+            if (title.match(/fix/i)) labels.push('bugfix');
+            if (title.match(/feat/i)) labels.push('feature');
+            if (title.match(/docs/i)) labels.push('documentation');
+            const body = context.payload.pull_request.body;
+            const reviewers = body.match(/@(\w+)/g) || [];
+            const comment = `Auto-triage: ${title}\nReviewers: ${reviewers.join(', ')}`;
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.issue.number,
+              body: comment
+            });
+            if (labels.length) {
+              await github.rest.issues.addLabels({
+                ...context.repo,
+                issue_number: context.issue.number,
+                labels: labels
+              });
+            }
+
       - name: Build
         run: mvn clean package -DskipTests
 
