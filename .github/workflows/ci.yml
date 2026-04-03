@@ -11,10 +11,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      # Pinned to SHA for supply chain security
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
 
       - name: Setup Java
-        uses: actions/setup-java@v2
+        # Pinned to SHA for supply chain security
+        uses: actions/setup-java@9e24e0c7d4c21b6ccfa8cdb71b8ad0a38a61a1c4 # v4.1.0
         with:
           java-version: '17'
           distribution: 'temurin'
