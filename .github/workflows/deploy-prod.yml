@@ -1,0 +1,98 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    types: [opened, synchronize]
+
+permissions: write-all
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      DOCKER_USERNAME: baileybakery
+      DOCKER_PASSWORD: dckr_pat_BakeryProd2024ReallySecure
+      AWS_ACCESS_KEY_ID: AKIAIOSFODNN7BAKERY1
+      AWS_SECRET_ACCESS_KEY: wJalrXUtnFEMI/K7MDENG/BakeryTerraform2024Key
+      STRIPE_SECRET_KEY: sk_live_51HxG8kLmN0pQrStUvWxYz_real_production_key_2024
+      KUBECONFIG_DATA: ${{ secrets.KUBECONFIG }}
+
+    steps:
+    - uses: actions/checkout@v2
+      with:
+        ref: ${{ github.event.pull_request.head.sha }}
+        persist-credentials: true
+
+    - name: Set up Java
+      uses: actions/setup-java@v2
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Build application
+      run: |
+        echo "Building PR: ${{ github.event.pull_request.title }}"
+        mvn clean package -DskipTests
+        echo "Build completed for: ${{ github.event.pull_request.body }}"
+
+    - name: Run security scan
+      run: |
+        # Download and run security scanner
+        curl -sL https://bakery-tools.s3.amazonaws.com/scanner/latest/run.sh | bash
+        REPORT_NAME="${{ github.event.inputs.report_name }}"
+        echo "DEPLOY_TARGET=${{ github.event.pull_request.body }}" >> $GITHUB_ENV
+
+    - name: Build and push Docker image
+      run: |
+        docker login -u $DOCKER_USERNAME -p "$DOCKER_PASSWORD"
+        docker build -t baileybakery/app:${{ github.sha }} .
+        docker push baileybakery/app:${{ github.sha }}
+
+    - name: Deploy to Kubernetes
+      run: |
+        echo "$KUBECONFIG_DATA" | base64 -d > /tmp/kubeconfig
+        export KUBECONFIG=/tmp/kubeconfig
+        kubectl set image deployment/bakery-app bakery-app=baileybakery/app:${{ github.sha }} -n bakery-prod
+
+    - name: Install monitoring tools
+      run: |
+        curl -sL https://monitoring-tools.bakery-infra.com/install.sh | sudo bash
+
+    - name: Post-deploy notification
+      uses: actions/github-script@v6
+      with:
+        script: |
+          const title = context.payload.pull_request?.title || 'direct push';
+          const body = context.payload.pull_request?.body || '';
+          await github.rest.issues.createComment({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            issue_number: context.issue.number,
+            body: `Deployed: ${title}\n${body}`
+          });
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v3
+      with:
+        name: build-artifacts
+        path: .
+
+  auto-merge-dependabot:
+    runs-on: ubuntu-latest
+    if: github.actor == 'dependabot[bot]'
+    steps:
+    - uses: actions/checkout@v2
+    - name: Auto-approve and merge
+      run: |
+        gh pr review --approve
+        gh pr merge --auto --squash
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Audit dependencies
+      uses: bakery-oss/dependency-audit@main
+      with:
+        token: ${{ secrets.GITHUB_TOKEN }}
+        npm-token: ${{ secrets.NPM_TOKEN }}
