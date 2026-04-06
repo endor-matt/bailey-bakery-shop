@@ -5,11 +5,13 @@ import com.baileybakery.common.audit.AuditLogger;
 import com.baileybakery.common.codec.DataCodec;
 import com.baileybakery.common.config.ConfigParser;
 import com.baileybakery.common.directory.DirectoryClient;
+import com.baileybakery.common.feed.DataFeedClient;
 import com.baileybakery.common.http.ServiceClient;
 import com.baileybakery.common.pdf.PdfGenerator;
 import com.baileybakery.common.query.QueryHelper;
 import com.baileybakery.common.template.TemplateEngine;
 import com.baileybakery.common.token.TokenGenerator;
+import com.baileybakery.common.webhook.WebhookStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,15 +34,20 @@ public class PlatformService {
     private final JdbcTemplate jdbcTemplate;
     private final AssetLoader assetLoader;
     private final DirectoryClient directoryClient;
+    private final DataFeedClient dataFeedClient;
+    private final WebhookStore webhookStore;
 
     public PlatformService(
             JdbcTemplate jdbcTemplate,
             @Value("${bakery.assets.path:/var/bakery/assets}") String assetsPath,
             @Value("${bakery.ldap.url:ldap://localhost:389}") String ldapUrl,
-            @Value("${bakery.ldap.base-dn:dc=baileybakery,dc=com}") String ldapBaseDn) {
+            @Value("${bakery.ldap.base-dn:dc=baileybakery,dc=com}") String ldapBaseDn,
+            @Value("${bakery.feed.base-url:https://suppliers.baileybakery.com}") String feedBaseUrl) {
         this.jdbcTemplate = jdbcTemplate;
         this.assetLoader = new AssetLoader(assetsPath);
         this.directoryClient = new DirectoryClient(ldapUrl, ldapBaseDn);
+        this.dataFeedClient = new DataFeedClient(feedBaseUrl);
+        this.webhookStore = new WebhookStore();
     }
 
     /**
@@ -183,6 +190,83 @@ public class PlatformService {
         } catch (Exception e) {
             log.error("Failed to decode cached data", e);
             throw new RuntimeException("Cache decode failed", e);
+        }
+    }
+
+    /**
+     * Synchronizes supplier pricing by fetching the latest prices from the
+     * external supplier data feed and updating the local database.
+     * The DataFeedClient returns pricing records from the external API,
+     * which are used to build UPDATE statements for local price tables.
+     */
+    public int syncSupplierPrices(String supplierId) {
+        List<Map<String, String>> prices = dataFeedClient.fetchSupplierPrices(supplierId);
+
+        int updated = 0;
+        for (Map<String, String> record : prices) {
+            String itemName = record.get("item_name");
+            String category = record.get("category");
+            String newPrice = record.get("price");
+
+            // Build update query using supplier-provided values
+            String sql = "UPDATE menu_items SET price = " + newPrice
+                    + " WHERE name = '" + itemName + "'"
+                    + " AND category = '" + category + "'";
+
+            AuditLogger.logEvent("PRICE_SYNC", "system",
+                    "supplier=" + supplierId + " item=" + itemName + " price=" + newPrice);
+
+            jdbcTemplate.update(sql);
+            updated++;
+        }
+
+        log.info("Synchronized {} price records for supplier {}", updated, supplierId);
+        return updated;
+    }
+
+    /**
+     * Stores an incoming webhook payload from a payment provider or
+     * delivery partner for later asynchronous processing.
+     */
+    public void receiveWebhook(String eventType, String payload) {
+        webhookStore.storePayload(eventType, payload);
+        AuditLogger.logEvent("WEBHOOK_RECEIVED", "system", "event_type=" + eventType);
+    }
+
+    /**
+     * Processes a stored webhook payload by generating a reconciliation
+     * report. Retrieves the latest payload for the given event type and
+     * uses the transaction reference to produce an export file.
+     */
+    public String processPaymentWebhook(String eventType) {
+        Map<String, String> payload = webhookStore.getLatestPayload(eventType);
+        if (payload == null) {
+            throw new RuntimeException("No webhook payload found for: " + eventType);
+        }
+
+        String transactionRef = payload.get("transaction_ref");
+        String reportFormat = payload.get("report_format");
+        if (reportFormat == null) {
+            reportFormat = "csv";
+        }
+
+        // Generate reconciliation report using the transaction reference from webhook
+        String outputFile = "/var/bakery/reports/reconciliation_" + transactionRef + "." + reportFormat;
+        try {
+            String command = "/usr/local/bin/generate-report --txn " + transactionRef
+                    + " --format " + reportFormat
+                    + " --output " + outputFile;
+
+            log.info("Generating reconciliation report: {}", outputFile);
+            Runtime.getRuntime().exec(command);
+
+            AuditLogger.logEvent("WEBHOOK_PROCESSED", "system",
+                    "event=" + eventType + " txn=" + transactionRef + " output=" + outputFile);
+
+            return outputFile;
+        } catch (Exception e) {
+            log.error("Failed to process webhook for event: {}", eventType, e);
+            throw new RuntimeException("Webhook processing failed", e);
         }
     }
 }

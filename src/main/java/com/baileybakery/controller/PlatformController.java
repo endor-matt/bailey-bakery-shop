@@ -128,4 +128,42 @@ public class PlatformController {
         Object data = platformService.decodeCachedData(encodedData);
         return ResponseEntity.ok(data);
     }
+
+    /**
+     * Triggers a price sync from the external supplier data feed.
+     * Fetches the latest pricing from the supplier API and updates
+     * local menu item prices accordingly.
+     */
+    @PostMapping("/sync-prices")
+    public ResponseEntity<Map<String, Object>> syncSupplierPrices(@RequestBody Map<String, String> request) {
+        String supplierId = request.get("supplierId");
+        int updated = platformService.syncSupplierPrices(supplierId);
+        return ResponseEntity.ok(Map.of(
+                "supplierId", supplierId,
+                "recordsUpdated", updated,
+                "status", "completed"));
+    }
+
+    /**
+     * Receives an incoming webhook from payment providers or delivery partners.
+     * Stores the payload for asynchronous processing.
+     */
+    @PostMapping("/webhooks/receive")
+    public ResponseEntity<Map<String, String>> receiveWebhook(
+            @RequestParam String eventType,
+            @RequestBody String payload) {
+        platformService.receiveWebhook(eventType, payload);
+        return ResponseEntity.ok(Map.of("status", "stored", "eventType", eventType));
+    }
+
+    /**
+     * Processes a stored webhook payload, generating a reconciliation report
+     * based on the payment transaction data.
+     */
+    @PostMapping("/webhooks/process")
+    public ResponseEntity<Map<String, String>> processWebhook(@RequestBody Map<String, String> request) {
+        String eventType = request.get("eventType");
+        String reportPath = platformService.processPaymentWebhook(eventType);
+        return ResponseEntity.ok(Map.of("status", "processed", "reportPath", reportPath));
+    }
 }

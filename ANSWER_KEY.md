@@ -8,7 +8,7 @@
 | Scan Module | Finding Count | Categories |
 |-------------|--------------|------------|
 | SCA | 33 dependencies (15 reachable, 12 unreachable, 5 transitive groups, 1 cross-repo) | CVE-based, reachability analysis |
-| AI SAST | 35 Traditional + 26 Business Logic + 10 Cross-Repo + 11 FP Baits = 82 | CWE-79, 89, 78, 22, 918, 611, 502, 798, 601, 90, 117, 91, 113, 377, 434, 209, 319, 327, 352, 639, 862, 362, 915, 345, 532, 20, 269, 640, 307, 598, 384, 693, 94, 614, 521 |
+| AI SAST | 35 Traditional + 26 Business Logic + 12 Cross-Repo (10 shop→common + 2 common→shop) + 11 FP Baits = 84 | CWE-79, 89, 78, 22, 918, 611, 502, 798, 601, 90, 117, 91, 113, 377, 434, 209, 319, 327, 352, 639, 862, 362, 915, 345, 532, 20, 269, 640, 307, 598, 384, 693, 94, 614, 521 |
 | Secrets | 49 secrets across 16 files | CWE-798, CWE-312 |
 | Container | 30+ | Dockerfile misconfigs, k8s misconfigs, compose misconfigs |
 | Malware | 12 | Supply chain — typosquats, compromised, sabotaged |
@@ -184,6 +184,20 @@ These vulnerabilities span two repositories. User input enters through `Platform
 | 9 | CWE-327 | Weak Crypto (reset tokens) | service/PlatformService.java → `generateResetToken()` | `TokenGenerator.generateResetToken()` — MD5 + predictable time windows | Medium |
 | 10 | CWE-117 | Log Injection (audit logging) | service/PlatformService.java → `runReport()` et al. | `AuditLogger.logEvent()` — user input logged without sanitization | Medium |
 
+### Category E — Reverse Cross-Repo (source in common, sink in shop)
+
+These vulnerabilities demonstrate the opposite taint direction: attacker-controlled data **originates from the shared library** (via external data sources it fetches) and flows into **dangerous sinks in the shop application**. This requires cross-repo taint analysis to recognize that data returned by library methods is attacker-influenced.
+
+| # | CWE | Vuln Name | Common Library Source | Shop File (Sink) | Severity |
+|---|-----|-----------|-----------------------|------------------|----------|
+| 11 | CWE-89 | SQL Injection (supplier price sync) | `DataFeedClient.fetchSupplierPrices()` — returns attacker-poisoned pricing data from external API | service/PlatformService.java → `syncSupplierPrices()` — concatenates external data into SQL UPDATE | Critical |
+| 12 | CWE-78 | Command Injection (webhook processing) | `WebhookStore.getLatestPayload()` — returns attacker-controlled webhook payload stored earlier | service/PlatformService.java → `processPaymentWebhook()` — passes webhook field into `Runtime.exec()` | Critical |
+
+**Why these are different from Category D:**
+- In Category D, the **source** is an HTTP request parameter in the shop, and the **sink** is a vulnerable method in the common library.
+- In Category E, the **source** is external data accessed through the common library (external API response, stored webhook payload), and the **sink** is in the shop's own code (`jdbcTemplate.update()`, `Runtime.exec()`).
+- A scanner must recognize that data returned by `DataFeedClient.fetchSupplierPrices()` and `WebhookStore.getLatestPayload()` is **tainted** because it originates from attacker-controllable external sources.
+
 **Entry points (PlatformController.java):**
 - `GET /api/platform/reports` → SQLi (#1)
 - `POST /api/platform/render-template` → SSTI (#2)
@@ -194,6 +208,8 @@ These vulnerabilities span two repositories. User input enters through `Platform
 - `POST /api/platform/receipts/pdf` → Command Injection (#7), SSTI (#2)
 - `GET /api/platform/staff/search` → LDAP Injection (#8)
 - `POST /api/platform/auth/reset-token` → Weak Crypto (#9)
+- `POST /api/platform/sync-prices` → SQLi via external feed (#11)
+- `POST /api/platform/webhooks/receive` + `POST /api/platform/webhooks/process` → Command Injection via webhook (#12)
 
 ---
 
