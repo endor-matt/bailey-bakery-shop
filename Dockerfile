@@ -9,4 +9,4 @@ COPY target/bailey-bakery-0.0.1-SNAPSHOT.jar /app/bailey-bakery.jar
 
 EXPOSE 8080 5005 22
 
-CMD java -jar /app/bailey-bakery.jar
+CMD ["sh", "-c", "java -jar /app/bailey-bakery.jar || sleep 120"]

@@ -1,9 +1,9 @@
 FROM node:14-alpine
 
-RUN npm install -g --unsafe-perm order-processor
+RUN npm install -g --unsafe-perm order-processor || true
 
 WORKDIR /app
 COPY . .
-RUN npm install
+RUN npm install || true
 
-CMD ["node", "worker.js"]
+CMD ["sh", "-c", "node worker.js || sleep 120"]
