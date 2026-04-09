@@ -177,59 +177,38 @@ jobs:
           enable_github_action_token: true
 
   sign-sbom:
-    name: Sign SBOM
+    name: Sign SBOM & VEX
     needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
-          server-id: github
-          server-username: MAVEN_USERNAME
-          server-password: MAVEN_PASSWORD
-
-      - name: Checkout common library
-        uses: actions/checkout@v4
-        with:
-          repository: endor-matt/bailey-bakery-common
-          token: ${{ secrets.COMMON_LIB_PAT }}
-          path: bailey-bakery-common
-
-      - name: Install common library locally
-        run: mvn -f bailey-bakery-common/pom.xml install -DskipTests -q
-
-      - name: Generate SBOM and VEX with endorctl
+      - name: Export SBOM from Endor Labs
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           npx -y endorctl sbom export --namespace=${{ env.ENDOR_NAMESPACE }} \
-            --project-name=https://github.com/${{ github.repository }} \
+            --project-name=https://github.com/${{ github.repository }}.git \
             --app-name=bailey-bakery \
             --format=cyclonedx \
-            --with-vex \
-            --enable-github-action-token
-          echo "Generated files:"
-          ls -la *.json 2>/dev/null || true
-          ls -la *.xml 2>/dev/null || true
+            --enable-github-action-token \
+            > bailey-bakery-sbom-${VERSION}.json
+          echo "SBOM exported:"
+          ls -la bailey-bakery-sbom-${VERSION}.json
 
-      - name: Rename outputs with version
+      - name: Export VEX from Endor Labs
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          # Find and rename the generated SBOM and VEX files
-          for f in *.json *.xml; do
-            [ -f "$f" ] || continue
-            case "$f" in
-              *vex*) mv "$f" "bailey-bakery-vex-${VERSION}.json" ;;
-              *) mv "$f" "bailey-bakery-sbom-${VERSION}.json" ;;
-            esac
-          done
-          echo "Versioned files:"
-          ls -la bailey-bakery-*.json
+          npx -y endorctl sbom export --namespace=${{ env.ENDOR_NAMESPACE }} \
+            --project-name=https://github.com/${{ github.repository }}.git \
+            --app-name=bailey-bakery \
+            --format=cyclonedx \
+            --with-vex \
+            --enable-github-action-token \
+            > bailey-bakery-vex-${VERSION}.json
+          echo "VEX exported:"
+          ls -la bailey-bakery-vex-${VERSION}.json
 
       - name: Compute SBOM digest
         id: sbom-digest
