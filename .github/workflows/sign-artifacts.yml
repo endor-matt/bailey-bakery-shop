@@ -85,6 +85,12 @@ jobs:
           path: ${{ steps.jar-meta.outputs.jar_path }}
           retention-days: 5
 
+      - name: Create placeholder files for Docker build
+        run: |
+          mkdir -p src/main/resources/keys
+          echo "placeholder" > src/main/resources/keys/rsa-private.pem
+          echo "DB_PASSWORD=demo" > .env
+
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v3
         with:
