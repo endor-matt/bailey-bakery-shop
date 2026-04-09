@@ -207,10 +207,11 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           npx -y endorctl sbom export --namespace=${{ env.ENDOR_NAMESPACE }} \
-            --repository-path=. \
+            --project-name=https://github.com/${{ github.repository }} \
             --output-file=bailey-bakery-sbom-${VERSION}.json \
             --format=cyclonedx \
-            --with-vex
+            --with-vex \
+            --enable-github-action-token
 
       - name: Compute SBOM digest
         id: sbom-digest
