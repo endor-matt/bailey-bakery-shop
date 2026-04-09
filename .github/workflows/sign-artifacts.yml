@@ -208,21 +208,24 @@ jobs:
         run: |
           npx -y endorctl sbom export --namespace=${{ env.ENDOR_NAMESPACE }} \
             --project-name=https://github.com/${{ github.repository }} \
+            --app-name=bailey-bakery \
             --format=cyclonedx \
             --with-vex \
             --enable-github-action-token
           echo "Generated files:"
-          ls -la *.json *.vex* 2>/dev/null || true
+          ls -la *.json 2>/dev/null || true
+          ls -la *.xml 2>/dev/null || true
 
       - name: Rename outputs with version
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           # Find and rename the generated SBOM and VEX files
-          for f in *.json; do
+          for f in *.json *.xml; do
+            [ -f "$f" ] || continue
             case "$f" in
               *vex*) mv "$f" "bailey-bakery-vex-${VERSION}.json" ;;
-              *sbom*|*bom*|*cyclonedx*) mv "$f" "bailey-bakery-sbom-${VERSION}.json" ;;
+              *) mv "$f" "bailey-bakery-sbom-${VERSION}.json" ;;
             esac
           done
           echo "Versioned files:"
