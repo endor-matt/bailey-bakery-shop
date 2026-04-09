@@ -61,6 +61,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: endor-matt/bailey-bakery-common
+          token: ${{ secrets.COMMON_LIB_PAT }}
           path: bailey-bakery-common
 
       - name: Install common library locally
@@ -189,6 +190,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: endor-matt/bailey-bakery-common
+          token: ${{ secrets.COMMON_LIB_PAT }}
           path: bailey-bakery-common
 
       - name: Install common library locally
