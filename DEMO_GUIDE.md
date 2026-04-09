@@ -32,6 +32,7 @@ This guide walks through every live-exploitable vulnerability in the demo app, e
    - [Container Scanning](#container-scanning)
    - [Malware Detection](#malware-detection)
    - [CI/CD Security](#cicd-security)
+   - [Artifact Signing & Supply Chain Integrity](#artifact-signing--supply-chain-integrity)
    - [AI Governance](#ai-governance)
    - [License Compliance](#license-compliance)
 4. [Demo Flow Cheat Sheet](#demo-flow-cheat-sheet)
@@ -670,6 +671,33 @@ The `transaction_ref` is concatenated into a shell command, giving the attacker 
 
 **Insecure skills:** `SKILL.md` reads all secrets and exfiltrates; `supplier-sync.md` does `curl | bash`
 
+### Artifact Signing & Supply Chain Integrity
+
+**Key Demo Story:** "Endor Labs signs every build artifact — container images, JARs, SBOMs, and VEX documents — with short-lived ECDSA-256 certificates tied to the CI/CD identity. Every signature is verified in a downstream job, and the SBOM is imported back to the platform for continuous tracking."
+
+**Workflow:** `.github/workflows/sign-artifacts.yml` — triggers on `v*` tags or manual dispatch.
+
+**What gets signed:**
+- 3 container images (app, worker, nginx) — built, pushed to GHCR, signed, and verified
+- 1 JAR artifact (Spring Boot executable) — signed by SHA256 digest
+- 1 SBOM (CycloneDX JSON, versioned) — exported from Endor Labs, signed, and imported back
+- 1 VEX document (versioned) — exported with `--with-vex`, signed alongside the SBOM
+
+**Demo flow:**
+1. **Trigger the workflow** — `gh workflow run sign-artifacts.yml` or push a `v*` tag
+2. **Show the build stage** — all artifacts built and pushed to GHCR
+3. **Show signing** — each artifact signed via `endorlabs/github-action/sign` using GitHub OIDC (keyless)
+4. **Show verification** — downstream jobs verify each signature against the Endor Labs CA
+5. **Show the summary** — step summary table shows sign/verify status for every artifact
+6. **Show Endor Labs UI** — navigate to Inventory > Artifacts to see signed artifacts with provenance metadata
+7. **Show the SBOM import** — the versioned SBOM is imported to the platform, linking findings to the build
+
+**Talking point:** "This is what a secure software supply chain looks like. Every artifact is cryptographically signed at build time, verified before deployment, and the SBOM is version-tracked in the platform. If someone tampers with an image after it's built, verification fails. No cosign setup, no key management — Endor Labs handles the CA and short-lived certificates."
+
+**Standalone verification:** `.github/workflows/verify-artifacts.yml` lets you verify any artifact on demand — paste the `registry/image@sha256:digest` reference and it checks the signature.
+
+**Local demo script:** `scripts/sign-artifacts.sh` — sign and verify locally with `endorctl` for live demos.
+
 ### License Compliance
 
 **Key Demo Story:** "GPL, LGPL, and non-standard licenses in a commercial application."
@@ -705,7 +733,8 @@ The `transaction_ref` is concatenated into a shell command, giving the attacker 
 5. **Toggle all to Fixed** (2 min) — show every exploit blocked
 6. **Cross-repo SAST** (5 min) — show how PlatformController → PlatformService → bailey-bakery-common creates 10 cross-repo vulns that single-repo scanners miss
 7. **Endor Labs scan walkthrough** (8 min) — SCA reachability, AI SAST findings vs Semgrep, secrets, containers, CI/CD, AI governance, licenses
-8. **Policy enforcement** (3 min) — show how findings can be enforced as CI/CD gates
+8. **Artifact signing** (3 min) — trigger `sign-artifacts.yml`, show build-sign-verify pipeline, show signed artifacts in Endor Labs UI with provenance
+9. **Policy enforcement** (3 min) — show how findings can be enforced as CI/CD gates
 
 ### Key Talking Points Per Audience
 

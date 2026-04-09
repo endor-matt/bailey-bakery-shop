@@ -50,12 +50,21 @@ The shared library is consumed as a Maven dependency (`com.baileybakery:bailey-b
 - **README.md should read like a real project** — no mention of intentional vulnerabilities
 - **ANSWER_KEY.md is a separate file** that maps every vuln to file, line, CWE, scan type
 
+## Artifact Signing
+
+The project includes Endor Labs artifact signing workflows (`.github/workflows/sign-artifacts.yml` and `verify-artifacts.yml`) that build, sign, and verify container images, JARs, SBOMs, and VEX documents. These are functional workflows that demonstrate secure supply chain practices. The stale SHA pins on actions are intentional for RSPM demo findings.
+
+**Requires:** `ENDOR_NAMESPACE` and `COMMON_LIB_PAT` as repository secrets. Trigger via `gh workflow run sign-artifacts.yml` or push a `v*` tag.
+
+**Local demo:** `scripts/sign-artifacts.sh` — sign and verify artifacts locally with `endorctl`.
+
 ## Reference Docs
 
 - https://docs.api.endorlabs.com/scan/sca/
 - https://docs.api.endorlabs.com/scan/sast/
 - https://docs.api.endorlabs.com/scan/secrets/
 - https://docs.api.endorlabs.com/scan/containers/
+- https://docs.api.endorlabs.com/scan/containers/artifact-signing/
 - https://docs.api.endorlabs.com/scan/malware/
 - https://docs.api.endorlabs.com/scan/ai-models/
 - https://docs.api.endorlabs.com/scan/oss-licenses/

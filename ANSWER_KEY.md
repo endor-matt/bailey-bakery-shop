@@ -379,6 +379,19 @@ These vulnerabilities demonstrate the opposite taint direction: attacker-control
 - No CODEOWNERS file
 - Default GITHUB_TOKEN permissions not restricted
 
+### Artifact Signing Workflows
+
+The project includes Endor Labs artifact signing workflows that demonstrate secure supply chain practices. These are intentionally functional (not vulnerable) to contrast with the insecure CI/CD patterns above.
+
+| Workflow | File | What It Does |
+|----------|------|-------------|
+| Build, Sign & Verify | `.github/workflows/sign-artifacts.yml` | Builds 3 container images + JAR, signs all with Endor Labs CA, exports and signs SBOM + VEX, verifies all signatures, imports SBOM to platform |
+| Verify Artifact | `.github/workflows/verify-artifacts.yml` | On-demand signature verification for any artifact |
+
+**Signed artifacts:** app image, worker image, nginx image, Spring Boot JAR, versioned SBOM (CycloneDX), versioned VEX
+
+**Note:** The stale SHA pins on `actions/checkout`, `actions/setup-java`, etc. in `sign-artifacts.yml` are intentional — they generate RSPM findings for unpinned/stale action versions, matching the demo pattern in other workflows.
+
 ---
 
 ## Malware Findings
