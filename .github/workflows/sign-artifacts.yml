@@ -1,0 +1,273 @@
+name: Build, Sign & Verify Artifacts
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      sign_jar:
+        description: 'Sign the Maven JAR artifact'
+        type: boolean
+        default: true
+      sign_containers:
+        description: 'Sign container images'
+        type: boolean
+        default: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_BASE: ghcr.io/${{ github.repository_owner }}/bailey-bakery
+  ENDOR_NAMESPACE: ${{ secrets.ENDOR_NAMESPACE }}
+
+permissions:
+  id-token: write
+  packages: write
+  contents: read
+
+jobs:
+  # ──────────────────────────────────────────────
+  # Stage 1: Build all artifacts
+  # ──────────────────────────────────────────────
+  build:
+    name: Build Artifacts
+    runs-on: ubuntu-latest
+    outputs:
+      jar_name: ${{ steps.jar-meta.outputs.jar_name }}
+      app_digest: ${{ steps.push-app.outputs.digest }}
+      worker_digest: ${{ steps.push-worker.outputs.digest }}
+      nginx_digest: ${{ steps.push-nginx.outputs.digest }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Determine version
+        id: version
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.1-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Java
+        uses: actions/setup-java@9e24e0c7d4c21b6ccfa8cdb71b8ad0a38a61a1c4 # v4.1.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Build JAR
+        run: mvn clean package -DskipTests -Drevision=${{ steps.version.outputs.version }}
+
+      - name: Capture JAR metadata
+        id: jar-meta
+        run: |
+          JAR_FILE=$(ls target/*.jar | head -1)
+          JAR_NAME=$(basename "$JAR_FILE")
+          echo "jar_name=$JAR_NAME" >> "$GITHUB_OUTPUT"
+          echo "jar_path=$JAR_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Upload JAR artifact
+        uses: actions/upload-artifact@5d5d22a31266ced268874388b861e4b58bb5c2f3 # v4.3.1
+        with:
+          name: jar-artifact
+          path: ${{ steps.jar-meta.outputs.jar_path }}
+          retention-days: 5
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@e92390c5fb421da1463c202d546fed0ec5c39f20 # v3.1.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push app image
+        id: push-app
+        run: |
+          docker build -t ${{ env.IMAGE_BASE }}/app:${{ steps.version.outputs.version }} -f Dockerfile .
+          docker push ${{ env.IMAGE_BASE }}/app:${{ steps.version.outputs.version }}
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/app:${{ steps.version.outputs.version }} | cut -d@ -f2)
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push worker image
+        id: push-worker
+        run: |
+          docker build -t ${{ env.IMAGE_BASE }}/worker:${{ steps.version.outputs.version }} -f Dockerfile.worker .
+          docker push ${{ env.IMAGE_BASE }}/worker:${{ steps.version.outputs.version }}
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/worker:${{ steps.version.outputs.version }} | cut -d@ -f2)
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push nginx image
+        id: push-nginx
+        run: |
+          docker build -t ${{ env.IMAGE_BASE }}/nginx:${{ steps.version.outputs.version }} -f Dockerfile.nginx .
+          docker push ${{ env.IMAGE_BASE }}/nginx:${{ steps.version.outputs.version }}
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/nginx:${{ steps.version.outputs.version }} | cut -d@ -f2)
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+  # ──────────────────────────────────────────────
+  # Stage 2: Sign all artifacts with Endor Labs
+  # ──────────────────────────────────────────────
+  sign-containers:
+    name: Sign Container Images
+    needs: build
+    if: ${{ github.event_name == 'push' || inputs.sign_containers }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - image: app
+            digest: ${{ needs.build.outputs.app_digest }}
+          - image: worker
+            digest: ${{ needs.build.outputs.worker_digest }}
+          - image: nginx
+            digest: ${{ needs.build.outputs.nginx_digest }}
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Sign ${{ matrix.image }} image with Endor Labs
+        uses: endorlabs/github-action/sign@main
+        with:
+          namespace: ${{ env.ENDOR_NAMESPACE }}
+          artifact_name: "${{ env.IMAGE_BASE }}/${{ matrix.image }}@${{ matrix.digest }}"
+          enable_github_action_token: true
+
+  sign-jar:
+    name: Sign JAR Artifact
+    needs: build
+    if: ${{ github.event_name == 'push' || inputs.sign_jar }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Download JAR
+        uses: actions/download-artifact@c850b930e6ba138125429b7e5c93fc707a7f8427 # v4.1.4
+        with:
+          name: jar-artifact
+          path: ./artifact
+
+      - name: Compute JAR digest
+        id: jar-digest
+        run: |
+          JAR_SHA=$(sha256sum ./artifact/${{ needs.build.outputs.jar_name }} | awk '{print $1}')
+          echo "sha256=$JAR_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Sign JAR with Endor Labs
+        uses: endorlabs/github-action/sign@main
+        with:
+          namespace: ${{ env.ENDOR_NAMESPACE }}
+          artifact_name: "${{ needs.build.outputs.jar_name }}@sha256:${{ steps.jar-digest.outputs.sha256 }}"
+          enable_github_action_token: true
+
+  sign-sbom:
+    name: Sign SBOM
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Setup Java
+        uses: actions/setup-java@9e24e0c7d4c21b6ccfa8cdb71b8ad0a38a61a1c4 # v4.1.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Generate CycloneDX SBOM
+        run: mvn org.cyclonedx:cyclonedx-maven-plugin:2.7.11:makeAggregateBom -DoutputFormat=json
+
+      - name: Compute SBOM digest
+        id: sbom-digest
+        run: |
+          SBOM_SHA=$(sha256sum target/bom.json | awk '{print $1}')
+          echo "sha256=$SBOM_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Sign SBOM with Endor Labs
+        uses: endorlabs/github-action/sign@main
+        with:
+          namespace: ${{ env.ENDOR_NAMESPACE }}
+          artifact_name: "bailey-bakery-sbom.cdx.json@sha256:${{ steps.sbom-digest.outputs.sha256 }}"
+          enable_github_action_token: true
+
+      - name: Upload signed SBOM
+        uses: actions/upload-artifact@5d5d22a31266ced268874388b861e4b58bb5c2f3 # v4.3.1
+        with:
+          name: sbom-artifact
+          path: target/bom.json
+          retention-days: 30
+
+  # ──────────────────────────────────────────────
+  # Stage 3: Verify all signed artifacts
+  # ──────────────────────────────────────────────
+  verify-containers:
+    name: Verify Container Signatures
+    needs: [build, sign-containers]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - image: app
+            digest: ${{ needs.build.outputs.app_digest }}
+          - image: worker
+            digest: ${{ needs.build.outputs.worker_digest }}
+          - image: nginx
+            digest: ${{ needs.build.outputs.nginx_digest }}
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Verify ${{ matrix.image }} signature
+        uses: endorlabs/github-action/verify@main
+        with:
+          namespace: ${{ env.ENDOR_NAMESPACE }}
+          artifact_name: "${{ env.IMAGE_BASE }}/${{ matrix.image }}@${{ matrix.digest }}"
+          certificate_oidc_issuer: "https://token.actions.githubusercontent.com"
+          enable_github_action_token: true
+
+  verify-jar:
+    name: Verify JAR Signature
+    needs: [build, sign-jar]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+
+      - name: Download JAR
+        uses: actions/download-artifact@c850b930e6ba138125429b7e5c93fc707a7f8427 # v4.1.4
+        with:
+          name: jar-artifact
+          path: ./artifact
+
+      - name: Compute JAR digest
+        id: jar-digest
+        run: |
+          JAR_SHA=$(sha256sum ./artifact/${{ needs.build.outputs.jar_name }} | awk '{print $1}')
+          echo "sha256=$JAR_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Verify JAR signature
+        uses: endorlabs/github-action/verify@main
+        with:
+          namespace: ${{ env.ENDOR_NAMESPACE }}
+          artifact_name: "${{ needs.build.outputs.jar_name }}@sha256:${{ steps.jar-digest.outputs.sha256 }}"
+          certificate_oidc_issuer: "https://token.actions.githubusercontent.com"
+          enable_github_action_token: true
+
+  # ──────────────────────────────────────────────
+  # Stage 4: Summary
+  # ──────────────────────────────────────────────
+  summary:
+    name: Signing Summary
+    needs: [build, verify-containers, verify-jar, sign-sbom]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report
+        run: |
+          echo "## Artifact Signing Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Artifact | Digest | Sign | Verify |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|----------|--------|------|--------|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| app image | \`${APP_DIGEST:0:16}...\` | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| worker image | \`${WORKER_DIGEST:0:16}...\` | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| nginx image | \`${NGINX_DIGEST:0:16}...\` | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| JAR | \`${{ needs.build.outputs.jar_name }}\` | ${{ needs.verify-jar.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-jar.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| SBOM | \`bailey-bakery-sbom.cdx.json\` | ${{ needs.sign-sbom.result == 'success' && 'Passed' || 'N/A' }} | — |" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          APP_DIGEST: ${{ needs.build.outputs.app_digest }}
+          WORKER_DIGEST: ${{ needs.build.outputs.worker_digest }}
+          NGINX_DIGEST: ${{ needs.build.outputs.nginx_digest }}
