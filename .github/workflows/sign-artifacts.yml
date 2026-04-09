@@ -202,27 +202,61 @@ jobs:
       - name: Install common library locally
         run: mvn -f bailey-bakery-common/pom.xml install -DskipTests -q
 
-      - name: Generate CycloneDX SBOM
-        run: mvn org.cyclonedx:cyclonedx-maven-plugin:2.7.11:makeAggregateBom -DoutputFormat=json
+      - name: Generate SBOM and VEX with endorctl
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          npx -y endorctl sbom export --namespace=${{ env.ENDOR_NAMESPACE }} \
+            --repository-path=. \
+            --output-file=bailey-bakery-sbom-${VERSION}.json \
+            --format=cyclonedx \
+            --with-vex
 
       - name: Compute SBOM digest
         id: sbom-digest
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          SBOM_SHA=$(sha256sum target/bom.json | awk '{print $1}')
+          SBOM_SHA=$(sha256sum bailey-bakery-sbom-${VERSION}.json | awk '{print $1}')
           echo "sha256=$SBOM_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Compute VEX digest
+        id: vex-digest
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          VEX_SHA=$(sha256sum bailey-bakery-vex-${VERSION}.json | awk '{print $1}')
+          echo "sha256=$VEX_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Sign SBOM with Endor Labs
         uses: endorlabs/github-action/sign@main
         with:
           namespace: ${{ env.ENDOR_NAMESPACE }}
-          artifact_name: "bailey-bakery-sbom.cdx.json@sha256:${{ steps.sbom-digest.outputs.sha256 }}"
+          artifact_name: "bailey-bakery-sbom-${{ needs.build.outputs.version }}.json@sha256:${{ steps.sbom-digest.outputs.sha256 }}"
           enable_github_action_token: true
 
-      - name: Upload signed SBOM
+      - name: Sign VEX with Endor Labs
+        uses: endorlabs/github-action/sign@main
+        with:
+          namespace: ${{ env.ENDOR_NAMESPACE }}
+          artifact_name: "bailey-bakery-vex-${{ needs.build.outputs.version }}.json@sha256:${{ steps.vex-digest.outputs.sha256 }}"
+          enable_github_action_token: true
+
+      - name: Import SBOM to Endor Labs
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          npx -y endorctl sbom import --namespace=${{ env.ENDOR_NAMESPACE }} \
+            --sbom-file-path=bailey-bakery-sbom-${VERSION}.json \
+            --enable-github-action-token
+
+      - name: Upload signed SBOM and VEX
         uses: actions/upload-artifact@v4
         with:
-          name: sbom-artifact
-          path: target/bom.json
+          name: sbom-vex-artifacts-${{ needs.build.outputs.version }}
+          path: |
+            bailey-bakery-sbom-${{ needs.build.outputs.version }}.json
+            bailey-bakery-vex-${{ needs.build.outputs.version }}.json
           retention-days: 30
 
   # ──────────────────────────────────────────────
@@ -298,7 +332,8 @@ jobs:
           echo "| worker image | \`${WORKER_DIGEST:0:16}...\` | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
           echo "| nginx image | \`${NGINX_DIGEST:0:16}...\` | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
           echo "| JAR | \`${{ needs.build.outputs.jar_name }}\` | ${{ needs.verify-jar.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-jar.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| SBOM | \`bailey-bakery-sbom.cdx.json\` | ${{ needs.sign-sbom.result == 'success' && 'Passed' || 'N/A' }} | — |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| SBOM | \`bailey-bakery-sbom-${{ needs.build.outputs.version }}.json\` | ${{ needs.sign-sbom.result == 'success' && 'Passed' || 'Failed' }} | — |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| VEX | \`bailey-bakery-vex-${{ needs.build.outputs.version }}.json\` | ${{ needs.sign-sbom.result == 'success' && 'Passed' || 'Failed' }} | — |" >> "$GITHUB_STEP_SUMMARY"
         env:
           APP_DIGEST: ${{ needs.build.outputs.app_digest }}
           WORKER_DIGEST: ${{ needs.build.outputs.worker_digest }}
