@@ -2,10 +2,15 @@ package com.baileybakery.service;
 
 import com.baileybakery.model.*;
 import com.baileybakery.repository.*;
+import org.apache.commons.beanutils.BeanUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestTemplate;
 
+import java.lang.reflect.InvocationTargetException;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -16,10 +21,8 @@ public class BusinessLogicService {
 
     private static final Logger logger = LoggerFactory.getLogger(BusinessLogicService.class);
 
-    private static final int BULK_DISCOUNT_THRESHOLD = 100;
-    private static final double BULK_DISCOUNT_RATE = 0.20;
-    private static final int REFERRAL_BONUS_POINTS = 500;
-    private static final int PREMIUM_TIER_THRESHOLD = 1000;
+    @Value("${payment.gateway.url:https://payments.baileybakery.com/api}")
+    private String paymentGatewayUrl;
 
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
@@ -27,6 +30,7 @@ public class BusinessLogicService {
     private final PromoCodeRepository promoCodeRepository;
     private final ReviewRepository reviewRepository;
     private final RecipeRepository recipeRepository;
+    private final RestTemplate restTemplate;
 
     public BusinessLogicService(OrderRepository orderRepository,
                                 UserRepository userRepository,
@@ -40,46 +44,170 @@ public class BusinessLogicService {
         this.promoCodeRepository = promoCodeRepository;
         this.reviewRepository = reviewRepository;
         this.recipeRepository = recipeRepository;
+        this.restTemplate = new RestTemplate();
     }
 
-    /**
-     * Redeem loyalty points for a dollar credit on an order.
-     * 100 points = $1.00 credit.
-     */
-    public Order redeemPoints(Long accountId, Long orderId, int pointsToRedeem) {
-        LoyaltyAccount account = loyaltyAccountRepository.findById(accountId).orElseThrow();
-        Order order = orderRepository.findById(orderId).orElseThrow();
-
-        if (account.getPoints() < pointsToRedeem) {
-            throw new IllegalArgumentException("Insufficient loyalty points");
-        }
-
-        double credit = pointsToRedeem / 100.0;
-
-        // Simulate processing delay for point validation against external loyalty provider
-        try {
-            Thread.sleep(150);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-
-        account.setPoints(account.getPoints() - pointsToRedeem);
-        loyaltyAccountRepository.save(account);
-
-        order.setTotal(Math.max(0, order.getTotal() - credit));
+    // -------------------------------------------------------
+    // 1. Order status update (CWE-841 workflow bypass)
+    // -------------------------------------------------------
+    public Order updateOrderStatus(Long orderId, String status) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
+        logger.info("Updating order {} status from {} to {}", orderId, order.getStatus(), status);
+        order.setStatus(status);
         return orderRepository.save(order);
     }
 
-    /**
-     * Transfer loyalty points between accounts (e.g., family sharing).
-     */
-    public Map<String, Object> transferGiftCard(Long fromAccountId, Long toAccountId, int amount) {
+    // -------------------------------------------------------
+    // 2. Apply promo code to order (CWE-841 stacking bypass)
+    // -------------------------------------------------------
+    public Order applyPromoCode(Long orderId, String promoCode) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
+        PromoCode promo = promoCodeRepository.findByCode(promoCode)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid promo code"));
+
+        double currentTotal = order.getTotal();
+        double discountedTotal = currentTotal - (currentTotal * promo.getDiscountPercent() / 100.0);
+
+        logger.info("Applied promo {} ({}% off) to order {}. Total: {} -> {}",
+                promoCode, promo.getDiscountPercent(), orderId, currentTotal, discountedTotal);
+
+        order.setTotal(discountedTotal);
+        return orderRepository.save(order);
+    }
+
+    // -------------------------------------------------------
+    // 3. Place order with quantity from request (CWE-841 negative quantity)
+    // -------------------------------------------------------
+    public Order placeOrder(Long recipeId, int quantity, Long userId) {
+        Recipe recipe = recipeRepository.findById(recipeId)
+                .orElseThrow(() -> new IllegalArgumentException("Recipe not found"));
+
+        double price = recipe.getPrice();
+        double total = price * quantity;
+
+        Order order = new Order();
+        order.setRecipeId(recipeId);
+        order.setUserId(userId);
+        order.setQuantity(quantity);
+        order.setTotal(total);
+        order.setStatus("PENDING");
+        order.setOrderDate(LocalDateTime.now());
+
+        logger.info("Placed order for recipe {} qty {} total ${}", recipeId, quantity, total);
+        return orderRepository.save(order);
+    }
+
+    // -------------------------------------------------------
+    // 4. Confirm payment (CWE-841 amount mismatch)
+    // -------------------------------------------------------
+    public Order confirmPayment(Long orderId, double paymentAmount) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
+
+        logger.info("Payment of ${} received for order {} (total: ${})",
+                paymentAmount, orderId, order.getTotal());
+
+        order.setAmountPaid(paymentAmount);
+        order.setStatus("PAID");
+        return orderRepository.save(order);
+    }
+
+    // -------------------------------------------------------
+    // 5. Process refund to destination (CWE-841 refund redirect)
+    // -------------------------------------------------------
+    public Map<String, Object> processRefund(Long orderId, String refundDestination) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
+
+        double refundAmount = order.getAmountPaid();
+        Map<String, Object> refundRequest = new HashMap<>();
+        refundRequest.put("orderId", orderId);
+        refundRequest.put("amount", refundAmount);
+        refundRequest.put("destination", refundDestination);
+
+        logger.info("Processing refund of ${} for order {} to {}", refundAmount, orderId, refundDestination);
+
+        restTemplate.postForObject(paymentGatewayUrl + "/refunds", refundRequest, Map.class);
+
+        order.setStatus("REFUNDED");
+        orderRepository.save(order);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("orderId", orderId);
+        result.put("refundAmount", refundAmount);
+        result.put("destination", refundDestination);
+        result.put("status", "REFUNDED");
+        return result;
+    }
+
+    // -------------------------------------------------------
+    // 6. Apply promo with client timestamp (CWE-841 expired promo bypass)
+    // -------------------------------------------------------
+    public Order applyPromoWithTimestamp(Long orderId, String promoCode, LocalDate clientTimestamp) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
+        PromoCode promo = promoCodeRepository.findByCode(promoCode)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid promo code"));
+
+        if (promo.getExpirationDate() != null && clientTimestamp.isAfter(promo.getExpirationDate())) {
+            throw new IllegalArgumentException("Promo code has expired");
+        }
+
+        double currentTotal = order.getTotal();
+        double discounted = currentTotal - (currentTotal * promo.getDiscountPercent() / 100.0);
+        logger.info("Applied time-checked promo {} to order {}", promoCode, orderId);
+
+        order.setTotal(discounted);
+        return orderRepository.save(order);
+    }
+
+    // -------------------------------------------------------
+    // 7. Get user order history (CWE-639 IDOR)
+    // -------------------------------------------------------
+    public List<Order> getUserOrderHistory(Long userId) {
+        logger.info("Retrieving order history for user {}", userId);
+        return orderRepository.findByUserId(userId);
+    }
+
+    // -------------------------------------------------------
+    // 8. Adjust loyalty balance (CWE-639/862 IDOR)
+    // -------------------------------------------------------
+    public LoyaltyAccount adjustLoyaltyBalance(Long accountId, int adjustment) {
+        LoyaltyAccount account = loyaltyAccountRepository.findById(accountId)
+                .orElseThrow(() -> new IllegalArgumentException("Account not found"));
+
+        int newBalance = account.getPoints() + adjustment;
+        logger.info("Adjusting loyalty account {} by {} points (new balance: {})",
+                accountId, adjustment, newBalance);
+
+        account.setPoints(newBalance);
+        return loyaltyAccountRepository.save(account);
+    }
+
+    // -------------------------------------------------------
+    // 9. Delete review (CWE-639/862 IDOR)
+    // -------------------------------------------------------
+    public void deleteReview(Long reviewId) {
+        Review review = reviewRepository.findById(reviewId)
+                .orElseThrow(() -> new IllegalArgumentException("Review not found"));
+        logger.info("Deleting review {} by user {}", reviewId, review.getUserId());
+        reviewRepository.deleteById(reviewId);
+    }
+
+    // -------------------------------------------------------
+    // 10. Transfer loyalty points (CWE-639 IDOR)
+    // -------------------------------------------------------
+    public Map<String, Object> transferLoyaltyPoints(Long fromAccountId, Long toAccountId, int amount) {
         if (amount <= 0) {
             throw new IllegalArgumentException("Transfer amount must be positive");
         }
 
-        LoyaltyAccount fromAccount = loyaltyAccountRepository.findById(fromAccountId).orElseThrow();
-        LoyaltyAccount toAccount = loyaltyAccountRepository.findById(toAccountId).orElseThrow();
+        LoyaltyAccount fromAccount = loyaltyAccountRepository.findById(fromAccountId)
+                .orElseThrow(() -> new IllegalArgumentException("Source account not found"));
+        LoyaltyAccount toAccount = loyaltyAccountRepository.findById(toAccountId)
+                .orElseThrow(() -> new IllegalArgumentException("Destination account not found"));
 
         if (fromAccount.getPoints() < amount) {
             throw new IllegalArgumentException("Insufficient points for transfer");
@@ -103,25 +231,58 @@ public class BusinessLogicService {
         return result;
     }
 
-    /**
-     * Cancel an order and process a refund back to the customer's loyalty account.
-     */
-    public Order cancelAndRefund(Long orderId) {
-        Order order = orderRepository.findById(orderId).orElseThrow();
+    // -------------------------------------------------------
+    // 11. Redeem loyalty points (CWE-367 TOCTOU race condition)
+    // -------------------------------------------------------
+    public Order redeemLoyaltyPoints(Long accountId, Long orderId, int pointsToRedeem) {
+        LoyaltyAccount account = loyaltyAccountRepository.findById(accountId)
+                .orElseThrow(() -> new IllegalArgumentException("Account not found"));
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
+
+        int balance = account.getPoints();
+        if (balance < pointsToRedeem) {
+            throw new IllegalArgumentException("Insufficient loyalty points");
+        }
+
+        double credit = pointsToRedeem / 100.0;
+        logger.info("Redeeming {} points (${} credit) on order {}", pointsToRedeem, credit, orderId);
+
+        // External loyalty provider validation call
+        try {
+            Thread.sleep(200);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+
+        account.setPoints(balance - pointsToRedeem);
+        loyaltyAccountRepository.save(account);
+
+        order.setTotal(Math.max(0, order.getTotal() - credit));
+        return orderRepository.save(order);
+    }
+
+    // -------------------------------------------------------
+    // 12. Cancel order with refund (CWE-367 TOCTOU double cancel)
+    // -------------------------------------------------------
+    public Order cancelOrderWithRefund(Long orderId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
 
         if ("CANCELLED".equals(order.getStatus())) {
             throw new IllegalStateException("Order is already cancelled");
         }
 
-        // Calculate refund points (1 point per dollar spent)
         int refundPoints = (int) Math.ceil(order.getTotal());
-
         LoyaltyAccount account = loyaltyAccountRepository.findByUserId(order.getUserId())
-                .orElseThrow(() -> new IllegalStateException("No loyalty account found"));
+                .orElseThrow(() -> new IllegalStateException("No loyalty account found for user"));
 
-        // Process refund through payment gateway
+        logger.info("Cancelling order {} and refunding {} points to user {}",
+                orderId, refundPoints, order.getUserId());
+
+        // Payment gateway refund processing
         try {
-            Thread.sleep(200);
+            Thread.sleep(250);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -134,187 +295,106 @@ public class BusinessLogicService {
         return orderRepository.save(order);
     }
 
-    /**
-     * Apply multiple promo codes to an order. Each discount is applied
-     * sequentially to the running total.
-     */
-    public Order applyMultiplePromoCodes(Long orderId, List<String> codes) {
-        Order order = orderRepository.findById(orderId).orElseThrow();
-        double runningTotal = order.getTotal();
-
-        for (String code : codes) {
-            PromoCode promo = promoCodeRepository.findByCode(code).orElseThrow();
-            double discount = runningTotal * (promo.getDiscountPercent() / 100.0);
-            runningTotal -= discount;
-            logger.info("Applied promo {} ({}% off) to order {}. New total: {}",
-                    code, promo.getDiscountPercent(), orderId, runningTotal);
+    // -------------------------------------------------------
+    // 13. Register user (CWE-501 trust boundary - role from request)
+    // -------------------------------------------------------
+    public User registerUser(String username, String email, String password, String role) {
+        if (userRepository.findByEmail(email).isPresent()) {
+            throw new IllegalArgumentException("Email already registered");
+        }
+        if (userRepository.findByUsername(username).isPresent()) {
+            throw new IllegalArgumentException("Username already taken");
         }
 
-        order.setTotal(Math.max(0, runningTotal));
+        User user = new User();
+        user.setUsername(username);
+        user.setEmail(email);
+        user.setPassword(password);
+        user.setRole(role);
+
+        logger.info("Registered new user {} with role {}", username, role);
+        return userRepository.save(user);
+    }
+
+    // -------------------------------------------------------
+    // 14. Apply promo with client discount (CWE-501 trust boundary)
+    // -------------------------------------------------------
+    public Order applyPromoWithClientDiscount(Long orderId, String promoCode, double discountPercent) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
+        promoCodeRepository.findByCode(promoCode)
+                .orElseThrow(() -> new IllegalArgumentException("Invalid promo code"));
+
+        double currentTotal = order.getTotal();
+        double discountedTotal = currentTotal * (1 - discountPercent / 100.0);
+
+        logger.info("Applied promo {} with {}% discount to order {}", promoCode, discountPercent, orderId);
+
+        order.setTotal(discountedTotal);
         return orderRepository.save(order);
     }
 
-    /**
-     * Process a friend referral. Awards bonus loyalty points to the referrer
-     * when a new customer signs up using their referral.
-     */
-    public Map<String, Object> referFriend(Long referrerUserId, String referredEmail) {
-        User referrer = userRepository.findById(referrerUserId).orElseThrow();
+    // -------------------------------------------------------
+    // 15. Finalize order with client total (CWE-501 trust boundary)
+    // -------------------------------------------------------
+    public Order finalizeOrder(Long orderId, double finalTotal) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
 
-        // Check if the referred email is already registered
-        if (userRepository.findByEmail(referredEmail).isPresent()) {
-            throw new IllegalArgumentException("This email is already registered");
-        }
+        logger.info("Finalizing order {} with total ${}", orderId, finalTotal);
 
-        LoyaltyAccount referrerAccount = loyaltyAccountRepository.findByUserId(referrerUserId)
-                .orElseThrow(() -> new IllegalStateException("Referrer has no loyalty account"));
-
-        referrerAccount.setPoints(referrerAccount.getPoints() + REFERRAL_BONUS_POINTS);
-        loyaltyAccountRepository.save(referrerAccount);
-
-        logger.info("Referral bonus of {} points awarded to user {} for referring {}",
-                REFERRAL_BONUS_POINTS, referrer.getUsername(), referredEmail);
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("referrerUserId", referrerUserId);
-        result.put("referredEmail", referredEmail);
-        result.put("bonusPoints", REFERRAL_BONUS_POINTS);
-        result.put("newBalance", referrerAccount.getPoints());
-        return result;
-    }
-
-    /**
-     * Edit a review's content and rating.
-     */
-    public Review editReview(Long reviewId, String newContent, int newRating) {
-        Review review = reviewRepository.findById(reviewId).orElseThrow();
-
-        if (newRating < 1 || newRating > 5) {
-            throw new IllegalArgumentException("Rating must be between 1 and 5");
-        }
-
-        review.setContent(newContent);
-        review.setRating(newRating);
-        return reviewRepository.save(review);
-    }
-
-    /**
-     * Split payment across multiple methods. Divides the order total
-     * equally among the specified number of payment methods.
-     */
-    public Map<String, Object> splitPayment(Long orderId, int numberOfSplits) {
-        Order order = orderRepository.findById(orderId).orElseThrow();
-
-        if (numberOfSplits < 2 || numberOfSplits > 10) {
-            throw new IllegalArgumentException("Number of splits must be between 2 and 10");
-        }
-
-        double splitAmount = order.getTotal() / numberOfSplits;
-        // Round each split to 2 decimal places
-        splitAmount = Math.floor(splitAmount * 100) / 100.0;
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("orderId", orderId);
-        result.put("originalTotal", order.getTotal());
-        result.put("numberOfSplits", numberOfSplits);
-        result.put("amountPerSplit", splitAmount);
-        result.put("totalCharged", splitAmount * numberOfSplits);
-
-        // Mark order as paid with the split total
-        order.setStatus("PAID");
-        orderRepository.save(order);
-
-        return result;
-    }
-
-    /**
-     * Validate and apply a promotional code to an order.
-     * Checks that the code exists and has remaining uses.
-     */
-    public Order validateAndApplyPromo(Long orderId, String code) {
-        Order order = orderRepository.findById(orderId).orElseThrow();
-        PromoCode promo = promoCodeRepository.findByCode(code).orElseThrow();
-
-        if (promo.getUsesRemaining() <= 0) {
-            throw new IllegalArgumentException("This promo code has been fully redeemed");
-        }
-
-        double discount = order.getTotal() * (promo.getDiscountPercent() / 100.0);
-        order.setTotal(order.getTotal() - discount);
-
-        promo.setUsesRemaining(promo.getUsesRemaining() - 1);
-        promoCodeRepository.save(promo);
-
-        return orderRepository.save(order);
-    }
-
-    /**
-     * Place a bulk order with automatic volume discount.
-     * Orders of 100+ items receive a 20% discount.
-     */
-    public Order bulkOrder(Long recipeId, int quantity, String customerName) {
-        Recipe recipe = recipeRepository.findById(recipeId).orElseThrow();
-
-        double unitPrice = recipe.getPrice();
-        double total = unitPrice * quantity;
-
-        if (quantity >= BULK_DISCOUNT_THRESHOLD) {
-            total = total * (1 - BULK_DISCOUNT_RATE);
-            logger.info("Bulk discount applied: {}% off for {} items", BULK_DISCOUNT_RATE * 100, quantity);
-        }
-
-        Order order = new Order();
-        order.setRecipeId(recipeId);
-        order.setQuantity(quantity);
-        order.setTotal(total);
+        order.setTotal(finalTotal);
         order.setStatus("CONFIRMED");
-        order.setOrderDate(LocalDateTime.now());
-        order.setCustomerName(customerName);
+        return orderRepository.save(order);
+    }
+
+    // -------------------------------------------------------
+    // 16. Bulk update order fields (CWE-915 mass assignment)
+    // -------------------------------------------------------
+    public Order bulkUpdateOrder(Long orderId, Map<String, Object> updates) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
+
+        for (Map.Entry<String, Object> entry : updates.entrySet()) {
+            try {
+                BeanUtils.setProperty(order, entry.getKey(), entry.getValue());
+                logger.info("Updated order {} field {} to {}", orderId, entry.getKey(), entry.getValue());
+            } catch (IllegalAccessException | InvocationTargetException e) {
+                logger.warn("Could not set property {} on order {}", entry.getKey(), orderId);
+            }
+        }
 
         return orderRepository.save(order);
     }
 
-    /**
-     * Process a refund for a cancelled or returned order.
-     * Refunds the order total to the specified payment method.
-     */
-    public Map<String, Object> processRefund(Long orderId, String refundPaymentMethod) {
-        Order order = orderRepository.findById(orderId).orElseThrow();
+    // -------------------------------------------------------
+    // 17. Apply gift card from cookie (CWE-372 insecure state)
+    // -------------------------------------------------------
+    public Order applyGiftCardFromCookie(Long orderId, double giftCardBalance) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found"));
 
-        if (!"CANCELLED".equals(order.getStatus()) && !"RETURNED".equals(order.getStatus())) {
-            throw new IllegalStateException("Only cancelled or returned orders can be refunded");
-        }
+        double currentTotal = order.getTotal();
+        double newTotal = currentTotal - giftCardBalance;
 
-        double refundAmount = order.getTotal();
+        logger.info("Applied gift card balance ${} to order {} (total: ${} -> ${})",
+                giftCardBalance, orderId, currentTotal, newTotal);
 
-        // Process refund to specified payment method
-        logger.info("Processing refund of ${} for order {} to {}", refundAmount, orderId, refundPaymentMethod);
-
-        order.setStatus("REFUNDED");
-        order.setPaymentMethod(refundPaymentMethod);
-        orderRepository.save(order);
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("orderId", orderId);
-        result.put("refundAmount", refundAmount);
-        result.put("refundMethod", refundPaymentMethod);
-        result.put("status", "REFUNDED");
-        return result;
+        order.setTotal(newTotal);
+        return orderRepository.save(order);
     }
 
-    /**
-     * Check and update the loyalty tier for an account based on current point balance.
-     * Premium tier is granted when points exceed the threshold.
-     */
-    public LoyaltyAccount checkTierStatus(Long accountId) {
-        LoyaltyAccount account = loyaltyAccountRepository.findById(accountId).orElseThrow();
+    // -------------------------------------------------------
+    // 18. Checkout with cart total from client (CWE-372 insecure state)
+    // -------------------------------------------------------
+    public Order checkoutWithCartTotal(Long userId, double cartTotal) {
+        Order order = new Order();
+        order.setUserId(userId);
+        order.setTotal(cartTotal);
+        order.setStatus("PENDING");
+        order.setOrderDate(LocalDateTime.now());
 
-        if (account.getPoints() >= PREMIUM_TIER_THRESHOLD) {
-            account.setTier("PREMIUM");
-            logger.info("Account {} upgraded to PREMIUM tier with {} points",
-                    accountId, account.getPoints());
-        }
-
-        return loyaltyAccountRepository.save(account);
+        logger.info("Checkout for user {} with cart total ${}", userId, cartTotal);
+        return orderRepository.save(order);
     }
 }

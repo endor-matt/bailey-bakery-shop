@@ -31,6 +31,8 @@ public class Order {
 
     private String paymentMethod;
 
+    private double amountPaid;
+
     public Order() {}
 
     public Long getId() { return id; }
@@ -59,4 +61,7 @@ public class Order {
 
     public String getPaymentMethod() { return paymentMethod; }
     public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
+
+    public double getAmountPaid() { return amountPaid; }
+    public void setAmountPaid(double amountPaid) { this.amountPaid = amountPaid; }
 }
