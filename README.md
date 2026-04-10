@@ -10,6 +10,11 @@ An online ordering platform for a family-owned bakery. Browse our menu, place or
 - **Loyalty Rewards** — Earn points on every purchase and redeem them for discounts
 - **Promo Codes** — Apply promotional codes at checkout for special savings
 - **Reviews** — Leave ratings and reviews on your favorite items
+- **Gift Cards** — Purchase, transfer, and redeem digital gift cards
+- **Referral Program** — Refer friends and earn bonus loyalty points
+- **Bulk Ordering** — Place large orders with volume-based pricing
+- **Split Payments** — Split your order total across multiple payment methods
+- **Tiered Loyalty** — Earn tier upgrades (Standard, Silver, Gold, Platinum) based on your points
 - **Staff Dashboard** — Manage recipes, inventory, and order fulfillment
 - **Admin Panel** — Full control over users, recipes, orders, and promotions
 
@@ -69,6 +74,15 @@ mvn clean package
 | POST | `/api/platform/auth/reset-token` | Generate password reset token |
 | GET | `/api/platform/staff/search` | Search staff directory |
 | POST | `/api/platform/cache/decode` | Decode cached order data |
+| POST | `/api/loyalty/redeem` | Redeem loyalty points for a discount |
+| POST | `/api/loyalty/transfer` | Transfer a gift card to another user |
+| POST | `/api/orders/bulk` | Place a bulk order with multiple items |
+| POST | `/api/orders/{id}/refund` | Request a refund for an order |
+| PUT | `/api/reviews/{id}/edit` | Edit a previously submitted review |
+| POST | `/api/referral` | Refer a friend and earn bonus points |
+| POST | `/api/orders/{id}/split-payment` | Split payment across multiple methods |
+| POST | `/api/orders/{id}/promos` | Apply one or more promo codes to an order |
+| GET | `/api/loyalty/tier` | Check your current loyalty tier status |
 
 ## Default Accounts
 

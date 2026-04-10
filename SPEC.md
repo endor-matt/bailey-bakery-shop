@@ -822,6 +822,172 @@ Include code patterns that **look like** vulnerabilities to rule-based tools but
 ### Key Demo Point
 When scanned, AI SAST finds **80-100+ real vulnerabilities** across 35+ distinct CWE categories. AIFP then correctly classifies **10-12 false positive bait patterns**, reducing triage burden. The **18+ business logic findings** (Category B) are unique to AI SAST — Opengrep/Semgrep would miss them entirely. This demonstrates both breadth of detection and precision of triage.
 
+### Category D — Advanced Business Logic Vulnerabilities (14 additional AI SAST findings)
+
+These 14 vulnerabilities extend the business logic coverage to the loyalty, ordering, promo, referral, and review subsystems. They are implemented in two new files plus modifications to existing models:
+
+**New files:**
+- `src/main/java/com/baileybakery/service/BusinessLogicService.java` — 11 vulnerable methods
+- `src/main/java/com/baileybakery/controller/BusinessLogicController.java` — REST controller exposing all endpoints
+
+**Modified files:**
+- `model/PromoCode.java` — Added `expirationDate` field (`LocalDate`)
+- `model/LoyaltyAccount.java` — Added `tier` field (`String`, defaults to `"STANDARD"`)
+- `model/Order.java` — Added `paymentMethod` field
+- `repository/LoyaltyAccountRepository.java` — Added `findByUserId()` method
+
+**Vulnerability specifications:**
+
+1. **Promo Code Reuse (CWE-840)** — In `OrderService.java` `applyPromo()`: After applying a promo code discount, the `usesRemaining` counter is never decremented. Single-use promo codes can be applied to unlimited orders.
+
+2. **Negative Quantity Order (CWE-840)** — In `OrderController.java` `createOrder()`: No validation that `request.getQuantity() > 0`. A negative quantity multiplied by a positive price produces a negative total, creating a credit.
+
+3. **Client-Supplied Price Override (CWE-840)** — In `OrderController.java` `createCustomOrder()`: The server directly uses `request.getCustomPrice()` without looking up the actual menu price. A client can submit `customPrice: 0.01` for any item.
+
+4. **Race Condition in Loyalty Point Redemption (CWE-362)** — In `BusinessLogicService.java` `redeemPoints()`:
+   ```java
+   public void redeemPoints(Long userId, int points) {
+       LoyaltyAccount account = loyaltyAccountRepository.findByUserId(userId);
+       if (account.getPoints() >= points) {
+           account.setPoints(account.getPoints() - points);
+           loyaltyAccountRepository.save(account);
+       }
+   }
+   ```
+   No `@Transactional` isolation, no optimistic locking — concurrent requests can overdraw.
+
+5. **Gift Card Transfer Without Ownership Verification (CWE-639)** — In `BusinessLogicService.java` `transferGiftCard()`:
+   ```java
+   public void transferGiftCard(Long giftCardId, Long toUserId) {
+       GiftCard card = giftCardRepository.findById(giftCardId).orElseThrow();
+       card.setOwnerId(toUserId);
+       giftCardRepository.save(card);
+   }
+   ```
+   No check that the requesting user is the current owner of the gift card.
+
+6. **Order Cancellation Refund Race Condition (CWE-362)** — In `BusinessLogicService.java` `cancelAndRefund()`:
+   ```java
+   public void cancelAndRefund(Long orderId) {
+       Order order = orderRepository.findById(orderId).orElseThrow();
+       if (!"CANCELLED".equals(order.getStatus())) {
+           order.setStatus("CANCELLED");
+           orderRepository.save(order);
+           refundService.issueRefund(order);
+       }
+   }
+   ```
+   No locking — concurrent cancel requests both pass the status check and issue duplicate refunds.
+
+7. **Coupon Stacking / Compounding Discounts (CWE-840)** — In `BusinessLogicService.java` `applyMultiplePromoCodes()`:
+   ```java
+   public Order applyMultiplePromoCodes(Long orderId, List<String> promoCodes) {
+       Order order = orderRepository.findById(orderId).orElseThrow();
+       for (String code : promoCodes) {
+           PromoCode promo = promoRepository.findByCode(code);
+           order.setTotal(order.getTotal() * (1 - promo.getDiscountPercent() / 100.0));
+       }
+       return orderRepository.save(order);
+   }
+   ```
+   No limit on number of codes, no deduplication, discounts compound multiplicatively.
+
+8. **Self-Referral Bonus (CWE-840)** — In `BusinessLogicService.java` `referFriend()`:
+   ```java
+   public void referFriend(Long referrerId, String friendEmail) {
+       LoyaltyAccount referrer = loyaltyAccountRepository.findById(referrerId).orElseThrow();
+       referrer.setPoints(referrer.getPoints() + REFERRAL_BONUS);
+       loyaltyAccountRepository.save(referrer);
+   }
+   ```
+   No check that `friendEmail` is different from the referrer's own email.
+
+9. **Review Manipulation IDOR (CWE-639)** — In `BusinessLogicService.java` `editReview()`:
+   ```java
+   public Review editReview(Long reviewId, String newContent, int newRating) {
+       Review review = reviewRepository.findById(reviewId).orElseThrow();
+       review.setContent(newContent);
+       review.setRating(newRating);
+       return reviewRepository.save(review);
+   }
+   ```
+   No ownership check — any user can edit any review by ID.
+
+10. **Price Rounding Exploitation (CWE-840)** — In `BusinessLogicService.java` `splitPayment()`:
+    ```java
+    public void splitPayment(Long orderId, int splits) {
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        double perSplit = Math.floor(order.getTotal() / splits * 100) / 100;
+        // Each split rounds down — total paid < actual order total
+    }
+    ```
+    Splitting into many parts accumulates rounding losses.
+
+11. **Expired Promo Code Acceptance (CWE-840)** — In `BusinessLogicService.java` `validateAndApplyPromo()`:
+    ```java
+    public Order validateAndApplyPromo(Long orderId, String code) {
+        PromoCode promo = promoRepository.findByCode(code);
+        // BUG: promo.getExpirationDate() is never checked
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        order.setTotal(order.getTotal() * (1 - promo.getDiscountPercent() / 100.0));
+        return orderRepository.save(order);
+    }
+    ```
+
+12. **Bulk Order Discount Bypass (CWE-840)** — In `BusinessLogicService.java` `bulkOrder()`:
+    ```java
+    public Order bulkOrder(List<OrderItem> items) {
+        double total = 0;
+        for (OrderItem item : items) {
+            double itemTotal = item.getPrice() * item.getQuantity();
+            if (item.getQuantity() >= BULK_THRESHOLD) {
+                itemTotal *= 0.85; // 15% bulk discount
+            }
+            total += itemTotal;
+        }
+    }
+    ```
+    Discount is per-line-item, not aggregate. Splitting a bulk order into single-quantity lines avoids the threshold.
+
+13. **Refund to Different Payment Method (CWE-840)** — In `BusinessLogicService.java` `processRefund()`:
+    ```java
+    public void processRefund(Long orderId, String refundMethod, String refundAccountId) {
+        Order order = orderRepository.findById(orderId).orElseThrow();
+        // BUG: Does not verify refundMethod matches order.getPaymentMethod()
+        refundService.refund(refundAccountId, order.getTotal(), refundMethod);
+    }
+    ```
+
+14. **Loyalty Tier Downgrade Protection Missing (CWE-840)** — In `BusinessLogicService.java` `checkTierStatus()`:
+    ```java
+    public void checkTierStatus(Long userId) {
+        LoyaltyAccount account = loyaltyAccountRepository.findByUserId(userId);
+        if (account.getPoints() < SILVER_THRESHOLD) {
+            account.setTier("STANDARD");
+        } else if (account.getPoints() < GOLD_THRESHOLD) {
+            account.setTier("SILVER");
+        }
+        loyaltyAccountRepository.save(account);
+    }
+    ```
+    Immediate downgrade with no grace period, no notification, and no re-qualification window.
+
+**REST endpoints (BusinessLogicController.java):**
+
+| Method | Path | Maps to |
+|--------|------|---------|
+| POST | `/api/loyalty/redeem` | `redeemPoints()` |
+| POST | `/api/loyalty/transfer` | `transferGiftCard()` |
+| POST | `/api/orders/{id}/refund` | `processRefund()` |
+| POST | `/api/orders/{id}/promos` | `applyMultiplePromoCodes()` |
+| POST | `/api/orders/{id}/split-payment` | `splitPayment()` |
+| POST | `/api/orders/bulk` | `bulkOrder()` |
+| POST | `/api/referral` | `referFriend()` |
+| PUT | `/api/reviews/{id}/edit` | `editReview()` |
+| POST | `/api/orders/{id}/cancel-refund` | `cancelAndRefund()` |
+| POST | `/api/promo/validate-apply` | `validateAndApplyPromo()` |
+| GET | `/api/loyalty/tier` | `checkTierStatus()` |
+
 ---
 
 ## Module 3: Secrets Detection
@@ -1090,14 +1256,16 @@ bailey-bakery/
 │   │   ├── ReviewController.java     # Module 2: Stored XSS
 │   │   ├── AdminController.java      # Module 2: Missing authz
 │   │   ├── UserController.java       # Module 2: Mass assignment
-│   │   └── ErrorController.java      # Module 2: Reflected XSS
+│   │   ├── ErrorController.java      # Module 2: Reflected XSS
+│   │   └── BusinessLogicController.java  # Module 2D: Advanced business logic endpoints (11 routes)
 │   ├── service/
 │   │   ├── ExportService.java        # Module 2: Command injection (order report PDF)
 │   │   ├── IntegrationService.java   # Module 2: SSRF (delivery webhook)
 │   │   ├── ImportService.java        # Module 2: XXE (menu XML import)
 │   │   ├── SessionService.java       # Module 2: Deserialization
 │   │   ├── LoyaltyTransferService.java  # Module 2: Race condition (loyalty points)
-│   │   └── EncryptionService.java    # Module 2: Weak crypto (customer PII)
+│   │   ├── EncryptionService.java    # Module 2: Weak crypto (customer PII)
+│   │   └── BusinessLogicService.java # Module 2D: 11 business logic vulns (race conditions, IDOR, fraud)
 │   ├── ai/
 │   │   ├── ChatService.java          # Module 7: AI model + prompt injection→SQLi
 │   │   └── HuggingFaceService.java   # Module 7: HF model discovery (recipe embeddings)
@@ -1156,7 +1324,7 @@ After running all Endor Labs scan modules against this application, the demo sho
 | Scan Module | Expected Finding Count | Key Story |
 |-------------|----------------------|-----------|
 | **SCA** | ~60-80 dependency vulns | Only 12-15 are reachable via call graph — 80%+ are noise without reachability |
-| **AI SAST** | ~80-120 findings | Includes 18+ business logic flaws that rule-based tools miss entirely |
+| **AI SAST** | ~95-135 findings | Includes 32+ business logic flaws (18 original + 14 advanced) that rule-based tools miss entirely |
 | **Cross-Repo SAST** | 10 findings | Taint flows from PlatformController through PlatformService into bailey-bakery-common sinks (SQLi, SSTI, SSRF, XXE, path traversal, deser, cmd injection, LDAP injection, weak crypto, log injection) |
 | **AIFP** | 10-12 false positives classified correctly | Shows AI correctly triages safe patterns, saving hours of manual review |
 | **Secrets** | ~35-50 secrets | Across 15+ file locations: .properties, .env, source, PEM, docker-compose, test data, comments, git history |
@@ -1166,7 +1334,7 @@ After running all Endor Labs scan modules against this application, the demo sho
 | **AI Governance** | 8-12 AI model/service findings | 7+ model references (OpenAI, HuggingFace, Gemini, Anthropic, MCP) + 3 prompt injection chains |
 | **Skills** | 3-4 insecure skills | Broad file access, data exfiltration, remote script execution, PII leakage |
 | **License** | 8-12 compliance findings | GPL/AGPL conflicts, missing licenses, restrictive terms, transitive contamination |
-| **TOTAL** | **~250-350+ findings** | **A comprehensive showcase of every Endor Labs scanning capability** |
+| **TOTAL** | **~265-365+ findings** | **A comprehensive showcase of every Endor Labs scanning capability** |
 
 ---
 

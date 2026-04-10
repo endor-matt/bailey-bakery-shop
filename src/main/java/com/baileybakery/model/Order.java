@@ -29,6 +29,8 @@ public class Order {
 
     private String customerName;
 
+    private String paymentMethod;
+
     public Order() {}
 
     public Long getId() { return id; }
@@ -54,4 +56,7 @@ public class Order {
 
     public String getCustomerName() { return customerName; }
     public void setCustomerName(String customerName) { this.customerName = customerName; }
+
+    public String getPaymentMethod() { return paymentMethod; }
+    public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
 }

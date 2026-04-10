@@ -1,14 +1,14 @@
 # Bailey Bakery Shop — Vulnerability Answer Key
 
 **Classification:** INTERNAL USE ONLY — Do not share with customers.
-**Total Intentional Findings:** ~290+
+**Total Intentional Findings:** ~304+
 
 ## Summary by Scan Module
 
 | Scan Module | Finding Count | Categories |
 |-------------|--------------|------------|
 | SCA | 33 dependencies (15 reachable, 12 unreachable, 5 transitive groups, 1 cross-repo) | CVE-based, reachability analysis |
-| AI SAST | 35 Traditional + 26 Business Logic + 12 Cross-Repo (10 shop→common + 2 common→shop) + 11 FP Baits = 84 | CWE-79, 89, 78, 22, 918, 611, 502, 798, 601, 90, 117, 91, 113, 377, 434, 209, 319, 327, 352, 639, 862, 362, 915, 345, 532, 20, 269, 640, 307, 598, 384, 693, 94, 614, 521 |
+| AI SAST | 35 Traditional + 26 Business Logic + 14 Advanced Business Logic + 12 Cross-Repo (10 shop→common + 2 common→shop) + 11 FP Baits = 98 | CWE-79, 89, 78, 22, 918, 611, 502, 798, 601, 90, 117, 91, 113, 377, 434, 209, 319, 327, 352, 639, 862, 362, 915, 345, 532, 20, 269, 640, 307, 598, 384, 693, 94, 614, 521, 840 |
 | Secrets | 49 secrets across 16 files | CWE-798, CWE-312 |
 | Container | 30+ | Dockerfile misconfigs, k8s misconfigs, compose misconfigs |
 | Malware | 12 | Supply chain — typosquats, compromised, sabotaged |
@@ -210,6 +210,37 @@ These vulnerabilities demonstrate the opposite taint direction: attacker-control
 - `POST /api/platform/auth/reset-token` → Weak Crypto (#9)
 - `POST /api/platform/sync-prices` → SQLi via external feed (#11)
 - `POST /api/platform/webhooks/receive` + `POST /api/platform/webhooks/process` → Command Injection via webhook (#12)
+
+### Category F — Advanced Business Logic Vulnerabilities (AI SAST Only)
+
+These 14 vulnerabilities target business logic flaws in the loyalty, ordering, promo, referral, and review subsystems. They are implemented in `BusinessLogicService.java` and `BusinessLogicController.java`, with supporting changes to existing models and services. Rule-based tools miss all of these.
+
+| # | CWE | Vuln Name | File | Method | Scan Type | Description |
+|---|-----|-----------|------|--------|-----------|-------------|
+| 1 | CWE-840 | Promo Code Reuse / No Use-Count Decrement | service/OrderService.java | `applyPromo()` | AI SAST | Promo code use count is never decremented after application — single-use codes can be reused indefinitely |
+| 2 | CWE-840 | Negative Quantity Order | controller/OrderController.java | `createOrder()` | AI SAST | No validation that quantity is positive — negative quantities create credit on the customer's account |
+| 3 | CWE-840 | Client-Supplied Price Override | controller/OrderController.java | `createCustomOrder()` | AI SAST | Server trusts client-submitted price field without server-side verification against actual item price |
+| 4 | CWE-362 | Race Condition in Loyalty Point Redemption | service/BusinessLogicService.java | `redeemPoints()` | AI SAST | No synchronization or locking on loyalty balance check-then-deduct — concurrent requests can overdraw points |
+| 5 | CWE-639 | Gift Card Transfer Without Ownership Verification (IDOR) | service/BusinessLogicService.java | `transferGiftCard()` | AI SAST | Any user can transfer any gift card by ID without proving they own it — classic IDOR |
+| 6 | CWE-362 | Order Cancellation Refund Race Condition | service/BusinessLogicService.java | `cancelAndRefund()` | AI SAST | No locking between cancel check and refund issuance — concurrent cancel requests can issue multiple refunds for the same order |
+| 7 | CWE-840 | Coupon Stacking / Compounding Discounts | service/BusinessLogicService.java | `applyMultiplePromoCodes()` | AI SAST | Multiple promo codes can be applied to the same order with compounding discounts, driving the total toward zero |
+| 8 | CWE-840 | Self-Referral Bonus | service/BusinessLogicService.java | `referFriend()` | AI SAST | No check that referrer and referee are different users — users can refer themselves for bonus points |
+| 9 | CWE-639 | Review Manipulation (IDOR) | service/BusinessLogicService.java | `editReview()` | AI SAST | Any authenticated user can edit any review by ID without ownership verification |
+| 10 | CWE-840 | Price Rounding Exploitation | service/BusinessLogicService.java | `splitPayment()` | AI SAST | Splitting payment across methods with rounding on each split allows total paid to be less than order total |
+| 11 | CWE-840 | Expired Promo Code Acceptance | service/BusinessLogicService.java | `validateAndApplyPromo()` | AI SAST | Promo code expiration date is not checked — expired codes are accepted and applied |
+| 12 | CWE-840 | Bulk Order Discount Bypass | service/BusinessLogicService.java | `bulkOrder()` | AI SAST | Bulk discount threshold is calculated on a per-item basis — splitting a large order into individual items bypasses volume pricing |
+| 13 | CWE-840 | Refund to Different Payment Method | service/BusinessLogicService.java | `processRefund()` | AI SAST | Refund payment method is not validated against the original order's payment method — refund can be directed to a different account |
+| 14 | CWE-840 | Loyalty Tier Downgrade Protection Missing | service/BusinessLogicService.java | `checkTierStatus()` | AI SAST | No protection against loyalty tier downgrade when points drop below threshold — status changes are immediate without grace period or notification |
+
+**New files:**
+- `src/main/java/com/baileybakery/service/BusinessLogicService.java` — Contains methods for findings #4-14
+- `src/main/java/com/baileybakery/controller/BusinessLogicController.java` — REST controller exposing all 11 new endpoints
+
+**Modified files:**
+- `model/PromoCode.java` — Added `expirationDate` field (LocalDate) for finding #11
+- `model/LoyaltyAccount.java` — Added `tier` field (String, defaults to "STANDARD") for finding #14
+- `model/Order.java` — Added `paymentMethod` field for finding #13
+- `repository/LoyaltyAccountRepository.java` — Added `findByUserId()` method for finding #4
 
 ---
 

@@ -18,6 +18,8 @@ public class LoyaltyAccount {
 
     private int points;
 
+    private String tier = "STANDARD";
+
     public LoyaltyAccount() {}
 
     public Long getId() { return id; }
@@ -28,4 +30,7 @@ public class LoyaltyAccount {
 
     public int getPoints() { return points; }
     public void setPoints(int points) { this.points = points; }
+
+    public String getTier() { return tier; }
+    public void setTier(String tier) { this.tier = tier; }
 }

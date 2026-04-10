@@ -5,6 +5,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "promo_codes")
@@ -20,6 +21,8 @@ public class PromoCode {
 
     private int usesRemaining;
 
+    private LocalDate expirationDate;
+
     public PromoCode() {}
 
     public Long getId() { return id; }
@@ -33,4 +36,7 @@ public class PromoCode {
 
     public int getUsesRemaining() { return usesRemaining; }
     public void setUsesRemaining(int usesRemaining) { this.usesRemaining = usesRemaining; }
+
+    public LocalDate getExpirationDate() { return expirationDate; }
+    public void setExpirationDate(LocalDate expirationDate) { this.expirationDate = expirationDate; }
 }
