@@ -20,7 +20,7 @@ The full specification is split into phased build documents in the `spec/` direc
 | 5 | `spec/phase-5-malware.md` | frontend/package.json with suspicious deps, pom.xml additions | Review manually |
 | 6 | `spec/phase-6-cicd.md` | 5 GitHub Actions workflow files + RSPM gaps | Review manually |
 | 7 | `spec/phase-7-ai-governance.md` | AI service classes, MCP config, SKILL.md files | `mvn compile` |
-| 7b | (inline) | BusinessLogicService + BusinessLogicController — 14 business logic vulns (CWE-840, CWE-362, CWE-639) | `mvn compile` |
+| 7b | (inline) | BusinessLogicService + BusinessLogicController — 18 business logic vulns (CWE-841, CWE-367, CWE-639, CWE-862, CWE-501, CWE-915, CWE-372) | `mvn compile` |
 | 8 | `spec/phase-8-licenses.md` | License-problematic dependencies in pom.xml | `mvn dependency:tree` |
 | 9 | `spec/phase-9-answer-key.md` | Generate ANSWER_KEY.md mapping every vuln | Review manually |
 
@@ -65,8 +65,8 @@ The project includes Endor Labs artifact signing workflows (`.github/workflows/s
 |-------------|---------------|----------------|
 | SCA | 33 dependencies (15 reachable, 12 unreachable, 5 transitive, 1 cross-repo) | CVE-based, reachability analysis |
 | AI SAST — Traditional | 35 | CWE-79, 89, 78, 22, 918, 611, 502, 798, 601, 90, 117, 91, 113, 377, 434, 209, 319, 94, 614, 521 |
-| AI SAST — Business Logic | 29+14 = 43 | CWE-639, 862, 362, 915, 345, 532, 327, 352, 20, 269, 640, 307, 598, 384, 693, 614, 521, 840 |
-| AI SAST — Business Logic (New) | 14 | CWE-840, CWE-362, CWE-639 — promo abuse, race conditions, IDOR, coupon stacking, refund fraud, loyalty manipulation |
+| AI SAST — Business Logic | 29+18 = 47 | CWE-639, 862, 362, 915, 345, 532, 327, 352, 20, 269, 640, 307, 598, 384, 693, 614, 521, 841, 367, 501, 372 |
+| AI SAST — Business Logic (New) | 18 | CWE-841, CWE-367, CWE-639, CWE-862, CWE-501, CWE-915, CWE-372 — workflow bypass, TOCTOU race conditions, IDOR, trust boundary violations, mass assignment, insecure state management |
 | AI SAST — Cross-Repo | 12 (10 shop-to-common + 2 common-to-shop) | Cross-repo taint flow |
 | AI SAST — FP Baits | 11 | Intentional false positives for AI FP reduction demo |
 | Secrets | 49 across 16 files | CWE-798, CWE-312 |
@@ -75,7 +75,7 @@ The project includes Endor Labs artifact signing workflows (`.github/workflows/s
 | CI/CD | 24 | Script injection, unpinned actions, env injection, credential exposure, RSPM |
 | AI Governance | 16 | 7 model refs, 3 prompt injection chains, 2 MCP servers, 4 skills |
 | License | 10 | Copyleft, non-commercial, non-standard, proprietary |
-| **TOTAL** | **~304+** | **All Endor Labs scan modules covered** |
+| **TOTAL** | **~308+** | **All Endor Labs scan modules covered** |
 
 ## Reference Docs
 

@@ -74,15 +74,19 @@ mvn clean package
 | POST | `/api/platform/auth/reset-token` | Generate password reset token |
 | GET | `/api/platform/staff/search` | Search staff directory |
 | POST | `/api/platform/cache/decode` | Decode cached order data |
-| POST | `/api/loyalty/redeem` | Redeem loyalty points for a discount |
-| POST | `/api/loyalty/transfer` | Transfer a gift card to another user |
-| POST | `/api/orders/bulk` | Place a bulk order with multiple items |
+| PUT | `/api/orders/{id}/status` | Update order status |
+| POST | `/api/orders/{id}/payment` | Confirm payment for an order |
 | POST | `/api/orders/{id}/refund` | Request a refund for an order |
-| PUT | `/api/reviews/{id}/edit` | Edit a previously submitted review |
-| POST | `/api/referral` | Refer a friend and earn bonus points |
-| POST | `/api/orders/{id}/split-payment` | Split payment across multiple methods |
-| POST | `/api/orders/{id}/promos` | Apply one or more promo codes to an order |
-| GET | `/api/loyalty/tier` | Check your current loyalty tier status |
+| POST | `/api/orders/{id}/apply-promo` | Apply a promo code to an order |
+| POST | `/api/orders/{id}/apply-gift-card` | Apply gift card balance to an order |
+| PUT | `/api/orders/{id}` | Update order details |
+| GET | `/api/users/{userId}/orders` | View a user's order history |
+| POST | `/api/loyalty/redeem` | Redeem loyalty points for a discount |
+| POST | `/api/loyalty/transfer` | Transfer loyalty points to another user |
+| POST | `/api/loyalty/adjust` | Adjust a user's loyalty balance |
+| DELETE | `/api/reviews/{id}` | Delete a review |
+| POST | `/api/auth/register` | Register a new user account |
+| POST | `/api/checkout` | Submit checkout with cart total |
 
 ## Default Accounts
 

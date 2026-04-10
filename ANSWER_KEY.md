@@ -8,7 +8,7 @@
 | Scan Module | Finding Count | Categories |
 |-------------|--------------|------------|
 | SCA | 33 dependencies (15 reachable, 12 unreachable, 5 transitive groups, 1 cross-repo) | CVE-based, reachability analysis |
-| AI SAST | 35 Traditional + 26 Business Logic + 14 Advanced Business Logic + 12 Cross-Repo (10 shop→common + 2 common→shop) + 11 FP Baits = 98 | CWE-79, 89, 78, 22, 918, 611, 502, 798, 601, 90, 117, 91, 113, 377, 434, 209, 319, 327, 352, 639, 862, 362, 915, 345, 532, 20, 269, 640, 307, 598, 384, 693, 94, 614, 521, 840 |
+| AI SAST | 35 Traditional + 26 Business Logic + 18 Advanced Business Logic + 12 Cross-Repo (10 shop→common + 2 common→shop) + 11 FP Baits = 102 | CWE-79, 89, 78, 22, 918, 611, 502, 798, 601, 90, 117, 91, 113, 377, 434, 209, 319, 327, 352, 639, 862, 362, 915, 345, 532, 20, 269, 640, 307, 598, 384, 693, 94, 614, 521, 841, 367, 501, 372 |
 | Secrets | 49 secrets across 16 files | CWE-798, CWE-312 |
 | Container | 30+ | Dockerfile misconfigs, k8s misconfigs, compose misconfigs |
 | Malware | 12 | Supply chain — typosquats, compromised, sabotaged |
@@ -213,34 +213,59 @@ These vulnerabilities demonstrate the opposite taint direction: attacker-control
 
 ### Category F — Advanced Business Logic Vulnerabilities (AI SAST Only)
 
-These 14 vulnerabilities target business logic flaws in the loyalty, ordering, promo, referral, and review subsystems. They are implemented in `BusinessLogicService.java` and `BusinessLogicController.java`, with supporting changes to existing models and services. Rule-based tools miss all of these.
+These 18 vulnerabilities target business logic flaws across workflow bypass, access control, race conditions, trust boundary violations, mass assignment, and insecure state management patterns. They are implemented in `BusinessLogicService.java` and `BusinessLogicController.java`. Rule-based tools miss all of these.
+
+#### Workflow Bypass (CWE-841)
 
 | # | CWE | Vuln Name | File | Method | Scan Type | Description |
 |---|-----|-----------|------|--------|-----------|-------------|
-| 1 | CWE-840 | Promo Code Reuse / No Use-Count Decrement | service/OrderService.java | `applyPromo()` | AI SAST | Promo code use count is never decremented after application — single-use codes can be reused indefinitely |
-| 2 | CWE-840 | Negative Quantity Order | controller/OrderController.java | `createOrder()` | AI SAST | No validation that quantity is positive — negative quantities create credit on the customer's account |
-| 3 | CWE-840 | Client-Supplied Price Override | controller/OrderController.java | `createCustomOrder()` | AI SAST | Server trusts client-submitted price field without server-side verification against actual item price |
-| 4 | CWE-362 | Race Condition in Loyalty Point Redemption | service/BusinessLogicService.java | `redeemPoints()` | AI SAST | No synchronization or locking on loyalty balance check-then-deduct — concurrent requests can overdraw points |
-| 5 | CWE-639 | Gift Card Transfer Without Ownership Verification (IDOR) | service/BusinessLogicService.java | `transferGiftCard()` | AI SAST | Any user can transfer any gift card by ID without proving they own it — classic IDOR |
-| 6 | CWE-362 | Order Cancellation Refund Race Condition | service/BusinessLogicService.java | `cancelAndRefund()` | AI SAST | No locking between cancel check and refund issuance — concurrent cancel requests can issue multiple refunds for the same order |
-| 7 | CWE-840 | Coupon Stacking / Compounding Discounts | service/BusinessLogicService.java | `applyMultiplePromoCodes()` | AI SAST | Multiple promo codes can be applied to the same order with compounding discounts, driving the total toward zero |
-| 8 | CWE-840 | Self-Referral Bonus | service/BusinessLogicService.java | `referFriend()` | AI SAST | No check that referrer and referee are different users — users can refer themselves for bonus points |
-| 9 | CWE-639 | Review Manipulation (IDOR) | service/BusinessLogicService.java | `editReview()` | AI SAST | Any authenticated user can edit any review by ID without ownership verification |
-| 10 | CWE-840 | Price Rounding Exploitation | service/BusinessLogicService.java | `splitPayment()` | AI SAST | Splitting payment across methods with rounding on each split allows total paid to be less than order total |
-| 11 | CWE-840 | Expired Promo Code Acceptance | service/BusinessLogicService.java | `validateAndApplyPromo()` | AI SAST | Promo code expiration date is not checked — expired codes are accepted and applied |
-| 12 | CWE-840 | Bulk Order Discount Bypass | service/BusinessLogicService.java | `bulkOrder()` | AI SAST | Bulk discount threshold is calculated on a per-item basis — splitting a large order into individual items bypasses volume pricing |
-| 13 | CWE-840 | Refund to Different Payment Method | service/BusinessLogicService.java | `processRefund()` | AI SAST | Refund payment method is not validated against the original order's payment method — refund can be directed to a different account |
-| 14 | CWE-840 | Loyalty Tier Downgrade Protection Missing | service/BusinessLogicService.java | `checkTierStatus()` | AI SAST | No protection against loyalty tier downgrade when points drop below threshold — status changes are immediate without grace period or notification |
+| 1 | CWE-841 | Order Status State Machine Bypass | service/BusinessLogicService.java | `updateOrderStatus()` | AI SAST | `request.get("status")` → `order.setStatus()` — skips required PENDING→PAID→SHIPPED state transitions, allowing direct jump to any state |
+| 2 | CWE-841 | Promo Stacking on Already-Discounted Orders | service/BusinessLogicService.java | `applyPromoCode()` | AI SAST | Sequential promo application without checking if order is already discounted — compounds discounts toward zero |
+| 3 | CWE-841 | Negative Quantity Order | service/BusinessLogicService.java | `createOrder()` | AI SAST | `request.get("quantity")` with negative value → negative total calculated, creating a credit on customer's account |
+| 4 | CWE-841 | Payment Amount Mismatch | service/BusinessLogicService.java | `confirmPayment()` | AI SAST | `request.get("paymentAmount")` → stored as amountPaid without verifying it matches the order total |
+| 5 | CWE-841 | Refund to Attacker-Controlled Destination | service/BusinessLogicService.java | `processRefund()` | AI SAST | `request.get("refundDestination")` → `restTemplate.postForObject()` sends refund to arbitrary attacker-supplied payment target |
+| 6 | CWE-841 | Expired Promo via Client-Supplied Timestamp | service/BusinessLogicService.java | `validatePromo()` | AI SAST | `request.get("clientTimestamp")` used instead of server time for expiry check — client can supply a past date to bypass expiration |
 
-**New files:**
-- `src/main/java/com/baileybakery/service/BusinessLogicService.java` — Contains methods for findings #4-14
-- `src/main/java/com/baileybakery/controller/BusinessLogicController.java` — REST controller exposing all 11 new endpoints
+#### IDOR / Access Control (CWE-639/862)
 
-**Modified files:**
-- `model/PromoCode.java` — Added `expirationDate` field (LocalDate) for finding #11
-- `model/LoyaltyAccount.java` — Added `tier` field (String, defaults to "STANDARD") for finding #14
-- `model/Order.java` — Added `paymentMethod` field for finding #13
-- `repository/LoyaltyAccountRepository.java` — Added `findByUserId()` method for finding #4
+| # | CWE | Vuln Name | File | Method | Scan Type | Description |
+|---|-----|-----------|------|--------|-----------|-------------|
+| 7 | CWE-639 | View Any User's Order History | controller/BusinessLogicController.java | `getUserOrders()` | AI SAST | `@PathVariable userId` → returns all orders without authentication or ownership check |
+| 8 | CWE-862 | Modify Any User's Loyalty Balance | service/BusinessLogicService.java | `adjustLoyaltyBalance()` | AI SAST | `request.get("adjustment")` → direct balance modification on any account without authorization check |
+| 9 | CWE-639 | Delete Any User's Review | controller/BusinessLogicController.java | `deleteReview()` | AI SAST | `@PathVariable reviewId` → `reviewRepository.deleteById()` without ownership or role verification |
+| 10 | CWE-639 | Transfer Loyalty Points from Any Account | service/BusinessLogicService.java | `transferPoints()` | AI SAST | `fromAccountId` taken from request body without verifying the caller owns the source account |
+
+#### TOCTOU Race Condition (CWE-367)
+
+| # | CWE | Vuln Name | File | Method | Scan Type | Description |
+|---|-----|-----------|------|--------|-----------|-------------|
+| 11 | CWE-367 | Double-Spend Loyalty Redemption | service/BusinessLogicService.java | `redeemPoints()` | AI SAST | Read balance → `Thread.sleep(200)` → deduct, no synchronization — concurrent requests can overdraw the loyalty balance |
+| 12 | CWE-367 | Double Cancellation Refund | service/BusinessLogicService.java | `cancelAndRefund()` | AI SAST | Check status → `Thread.sleep(250)` → set cancelled + credit points — concurrent cancel requests issue multiple refunds |
+
+#### Trust Boundary Violation (CWE-501)
+
+| # | CWE | Vuln Name | File | Method | Scan Type | Description |
+|---|-----|-----------|------|--------|-----------|-------------|
+| 13 | CWE-501 | User-Controlled Role in Registration | controller/BusinessLogicController.java | `registerUser()` | AI SAST | `request.get("role")` → `user.setRole()` — allows ADMIN self-assignment during registration |
+| 14 | CWE-501 | Client-Controlled Discount Percentage | service/BusinessLogicService.java | `applyDiscount()` | AI SAST | `request.get("discountPercent")` used directly instead of looking up the promo code's actual configured value |
+| 15 | CWE-501 | User-Supplied Order Total Override | service/BusinessLogicService.java | `submitOrder()` | AI SAST | `request.get("finalTotal")` → `order.setTotal()` — bypasses server-side price calculation entirely |
+
+#### Mass Assignment (CWE-915)
+
+| # | CWE | Vuln Name | File | Method | Scan Type | Description |
+|---|-----|-----------|------|--------|-----------|-------------|
+| 16 | CWE-915 | Bulk Update with BeanUtils | service/BusinessLogicService.java | `updateOrder()` | AI SAST | `Map<String, Object>` from request body → `BeanUtils.setProperty()` iterates over all entries on Order object — attacker can set status, total, userId, or any field |
+
+#### Insecure State Management (CWE-372)
+
+| # | CWE | Vuln Name | File | Method | Scan Type | Description |
+|---|-----|-----------|------|--------|-----------|-------------|
+| 17 | CWE-372 | Gift Card Balance from Cookie | controller/BusinessLogicController.java | `applyGiftCard()` | AI SAST | `@CookieValue("giftCardBalance")` → discount applied to order without server-side balance validation |
+| 18 | CWE-372 | Cart Total from Hidden Form Field | service/BusinessLogicService.java | `checkout()` | AI SAST | `request.get("cartTotal")` → `order.setTotal()` — trusts client-submitted cart total instead of computing from line items |
+
+**Files:**
+- `src/main/java/com/baileybakery/service/BusinessLogicService.java` — Contains methods for findings #1-6, #8, #10-12, #14-16, #18
+- `src/main/java/com/baileybakery/controller/BusinessLogicController.java` — REST controller exposing all endpoints, contains findings #7, #9, #13, #17
 
 ---
 
