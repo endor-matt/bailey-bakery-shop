@@ -21,6 +21,19 @@
         <java.version>17</java.version>
     </properties>
 
+    
+    <dependencyManagement>
+        <dependencies>
+            <!-- Override transitive mvn://org.yaml:snakeyaml to remediate mvn://org.yaml:snakeyaml
+                 Upgrade: 1.26 → 1.29 (low risk per Endor Labs UIA) -->
+            <dependency>
+                <groupId></groupId>
+                <artifactId>mvn://org.yaml:snakeyaml</artifactId>
+                <version>1.29</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
