@@ -19,7 +19,22 @@
 
     <properties>
         <java.version>17</java.version>
+        <!-- Pin snakeyaml to fix CVE-2022-1471 (CVSS 9.8, RCE via deserialization) -->
+        <snakeyaml.version>1.33</snakeyaml.version>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Override transitive snakeyaml to remediate CVE-2022-1471
+                 Upgrade from 1.26 to 1.33 (LOW risk per Endor Labs UIA)
+                 See: https://nvd.nist.gov/vuln/detail/CVE-2022-1471 -->
+            <dependency>
+                <groupId>org.yaml</groupId>
+                <artifactId>snakeyaml</artifactId>
+                <version>${snakeyaml.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
