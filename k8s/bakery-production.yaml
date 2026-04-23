@@ -1,0 +1,140 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bakery-prod
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bakery-app
+  namespace: bakery-prod
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: bakery
+  template:
+    metadata:
+      labels:
+        app: bakery
+    spec:
+      hostNetwork: true
+      hostPID: true
+      serviceAccountName: bakery-admin-sa
+      containers:
+      - name: bakery-app
+        image: bailey-bakery:latest
+        securityContext:
+          privileged: true
+          runAsUser: 0
+          runAsGroup: 0
+          allowPrivilegeEscalation: true
+          capabilities:
+            add:
+              - SYS_ADMIN
+              - NET_ADMIN
+              - SYS_PTRACE
+        ports:
+        - containerPort: 8080
+        - containerPort: 5005
+          name: debug
+        - containerPort: 22
+          name: ssh
+        env:
+        - name: DB_PASSWORD
+          value: "BakeryDB_Pr0d_2024!SuperSecret"
+        - name: STRIPE_SECRET_KEY
+          value: "sk_live_51HxG8kLmN0pQrStUvWxYz_real_production_key_2024"
+        - name: JWT_SECRET
+          value: "myJwtSecretKeyThatShouldNotBeHardcoded123456"
+        - name: OPENAI_API_KEY
+          value: "sk-proj-BakeryAI_prod_7f8e9d0c1b2a3456789abcdef0123456"
+        - name: AWS_ACCESS_KEY_ID
+          value: "AKIAIOSFODNN7BAKERY1"
+        - name: AWS_SECRET_ACCESS_KEY
+          value: "wJalrXUtnFEMI/K7MDENG/BakeryTerraform2024Key"
+        volumeMounts:
+        - name: host-root
+          mountPath: /host
+        - name: docker-sock
+          mountPath: /var/run/docker.sock
+        - name: host-proc
+          mountPath: /host/proc
+      volumes:
+      - name: host-root
+        hostPath:
+          path: /
+      - name: docker-sock
+        hostPath:
+          path: /var/run/docker.sock
+      - name: host-proc
+        hostPath:
+          path: /proc
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bakery-admin-sa
+  namespace: bakery-prod
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: bakery-cluster-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+- kind: ServiceAccount
+  name: bakery-admin-sa
+  namespace: bakery-prod
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bakery-service
+  namespace: bakery-prod
+spec:
+  type: NodePort
+  selector:
+    app: bakery
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+    nodePort: 30080
+  - name: debug
+    port: 5005
+    targetPort: 5005
+    nodePort: 30505
+  - name: ssh
+    port: 22
+    targetPort: 22
+    nodePort: 30022
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bakery-allow-all
+  namespace: bakery-prod
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - {}
+  egress:
+  - {}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bakery-config
+  namespace: bakery-prod
+data:
+  ADMIN_PASSWORD: "Sup3rS3cret!2024"
+  SMTP_PASSWORD: "bakery_smtp_pass_2024"
+  WEBHOOK_SECRET: "whsec_prod_8f7e6d5c4b3a2190_bakery"
+  REDIS_PASSWORD: "redis_pass_123"
