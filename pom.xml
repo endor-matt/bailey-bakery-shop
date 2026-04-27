@@ -21,6 +21,18 @@
         <java.version>17</java.version>
     </properties>
 
+    
+    <dependencyManagement>
+        <dependencies>
+            <!-- Override transitive org.yaml:snakeyaml — LOW risk per Endor Labs UIA -->
+            <dependency>
+                <groupId>org.yaml</groupId>
+                <artifactId>snakeyaml</artifactId>
+                <version>1.29</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
         <!-- ======================== -->
         <!-- Spring Boot Starters     -->
