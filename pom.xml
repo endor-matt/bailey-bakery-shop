@@ -160,7 +160,7 @@
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <version>42.3.1</version>
+            <version>42.4.4</version>
         </dependency>
 
         <!-- #13 / Group C #32: POI XXE CVE-2019-12415 -->
