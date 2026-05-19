@@ -1,5 +1,6 @@
 package com.baileybakery.service;
 
+import java.io.IOException;
 import com.baileybakery.common.asset.AssetLoader;
 import com.baileybakery.common.audit.AuditLogger;
 import com.baileybakery.common.codec.DataCodec;
@@ -253,12 +254,18 @@ public class PlatformService {
         // Generate reconciliation report using the transaction reference from webhook
         String outputFile = "/var/bakery/reports/reconciliation_" + transactionRef + "." + reportFormat;
         try {
-            String command = "/usr/local/bin/generate-report --txn " + transactionRef
-                    + " --format " + reportFormat
-                    + " --output " + outputFile;
-
             log.info("Generating reconciliation report: {}", outputFile);
-            Runtime.getRuntime().exec(command);
+            ProcessBuilder pb = new ProcessBuilder(
+                "/usr/local/bin/generate-report",
+                "--txn", transactionRef,
+                "--format", reportFormat,
+                "--output", outputFile
+            );
+            Process process = pb.start();
+            int exitCode = process.waitFor();
+            if (exitCode != 0) {
+                throw new RuntimeException("Report generation failed with exit code: " + exitCode);
+            }
 
             AuditLogger.logEvent("WEBHOOK_PROCESSED", "system",
                     "event=" + eventType + " txn=" + transactionRef + " output=" + outputFile);
@@ -266,6 +273,8 @@ public class PlatformService {
             return outputFile;
         } catch (Exception e) {
             log.error("Failed to process webhook for event: {}", eventType, e);
+        } catch (IOException | InterruptedException e) {
+            log.error("Failed to execute report generation command", e);
             throw new RuntimeException("Webhook processing failed", e);
         }
     }
