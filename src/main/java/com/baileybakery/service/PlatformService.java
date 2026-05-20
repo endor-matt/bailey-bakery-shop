@@ -208,15 +208,13 @@ public class PlatformService {
             String category = record.get("category");
             String newPrice = record.get("price");
 
-            // Build update query using supplier-provided values
-            String sql = "UPDATE menu_items SET price = " + newPrice
-                    + " WHERE name = '" + itemName + "'"
-                    + " AND category = '" + category + "'";
+            // Use parameterized placeholders to prevent SQL injection from supplier-provided values
+            String sql = "UPDATE menu_items SET price = ? WHERE name = ? AND category = ?";
 
             AuditLogger.logEvent("PRICE_SYNC", "system",
                     "supplier=" + supplierId + " item=" + itemName + " price=" + newPrice);
 
-            jdbcTemplate.update(sql);
+            jdbcTemplate.update(sql, new java.math.BigDecimal(newPrice), itemName, category);
             updated++;
         }
 
