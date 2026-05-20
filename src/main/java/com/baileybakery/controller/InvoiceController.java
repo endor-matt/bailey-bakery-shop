@@ -22,8 +22,8 @@ public class InvoiceController {
         Path resolved = INVOICE_DIR.resolve(filename).normalize();
 
         // Enforce that the resolved path is strictly inside the invoice directory.
-        // If an attacker supplies a traversal sequence (e.g. "../../etc/passwd"),
-        // normalize() collapses it and startsWith() rejects the result.
+        // If an attacker supplies a traversal sequence, normalize() collapses it
+        // and startsWith() rejects the result.
         if (!resolved.startsWith(INVOICE_DIR)) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
