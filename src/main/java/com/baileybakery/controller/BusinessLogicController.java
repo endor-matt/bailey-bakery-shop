@@ -123,8 +123,7 @@ public class BusinessLogicController {
         String username = request.get("username");
         String email = request.get("email");
         String password = request.get("password");
-        String role = request.get("role");
-        return businessLogicService.registerUser(username, email, password, role);
+        return businessLogicService.registerUser(username, email, password, null);
     }
 
     // 14. Apply promo with client-supplied discount percentage
