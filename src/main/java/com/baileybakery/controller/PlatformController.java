@@ -62,6 +62,9 @@ public class PlatformController {
      */
     @GetMapping("/proxy")
     public ResponseEntity<String> proxyRequest(@RequestParam String url) {
+        if (!isValidUrl(url)) {
+            throw new IllegalArgumentException("Invalid URL");
+        }
         String response = platformService.fetchFromService(url);
         return ResponseEntity.ok(response);
     }

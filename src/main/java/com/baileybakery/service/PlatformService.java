@@ -97,6 +97,7 @@ public class PlatformService {
     public String fetchFromService(String url) {
         try {
             AuditLogger.logEvent("SERVICE_PROXY", "system", "url=" + url);
+            validateUrl(url);
             return ServiceClient.get(url);
         } catch (Exception e) {
             log.error("Failed to fetch from service: {}", url, e);
