@@ -18,8 +18,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Platform-wide service that orchestrates cross-cutting concerns
@@ -89,15 +91,32 @@ public class PlatformService {
         return TemplateEngine.render(template, variables);
     }
 
+    // CWE-918 fix: restrict outbound requests to an explicit partner-domain allowlist
+    private static final Set<String> ALLOWED_PROXY_HOSTS = Set.of(
+            "delivery.baileybakery.com",
+            "nutrition.baileybakery.com",
+            "payments.baileybakery.com"
+    );
+
     /**
      * Fetches data from an external service URL using the shared ServiceClient.
-     * Cross-repo taint: user-supplied URL flows into ServiceClient.get()
-     * which makes an HTTP request without URL validation.
+     * Only URLs whose host matches the partner-domain allowlist are permitted;
+     * all other targets are rejected to prevent SSRF (CWE-918).
      */
     public String fetchFromService(String url) {
         try {
+            java.net.URI uri = new java.net.URI(url);
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(scheme) || host == null
+                    || !ALLOWED_PROXY_HOSTS.contains(host.toLowerCase())) {
+                throw new IllegalArgumentException(
+                        "Proxy target not permitted: only HTTPS requests to authorised partner hosts are allowed");
+            }
             AuditLogger.logEvent("SERVICE_PROXY", "system", "url=" + url);
             return ServiceClient.get(url);
+        } catch (java.net.URISyntaxException e) {
+            throw new IllegalArgumentException("Malformed proxy URL", e);
         } catch (Exception e) {
             log.error("Failed to fetch from service: {}", url, e);
             throw new RuntimeException("Service request failed", e);
@@ -238,6 +257,12 @@ public class PlatformService {
      * report. Retrieves the latest payload for the given event type and
      * uses the transaction reference to produce an export file.
      */
+    // CWE-78 fix: allowlisted formats and tokenised ProcessBuilder replace shell-string exec
+    private static final Set<String> ALLOWED_REPORT_FORMATS =
+            Set.of("csv", "json", "pdf", "xml");
+    private static final java.util.regex.Pattern SAFE_TXN_REF =
+            java.util.regex.Pattern.compile("^[A-Za-z0-9_\\-]{1,64}$");
+
     public String processPaymentWebhook(String eventType) {
         Map<String, String> payload = webhookStore.getLatestPayload(eventType);
         if (payload == null) {
@@ -250,15 +275,30 @@ public class PlatformService {
             reportFormat = "csv";
         }
 
-        // Generate reconciliation report using the transaction reference from webhook
+        // Validate transactionRef against an alphanumeric allowlist to prevent
+        // shell metacharacter injection (CWE-78).
+        if (transactionRef == null || !SAFE_TXN_REF.matcher(transactionRef).matches()) {
+            throw new IllegalArgumentException("Invalid transaction_ref in webhook payload");
+        }
+        // Validate reportFormat against a fixed allowlist.
+        if (!ALLOWED_REPORT_FORMATS.contains(reportFormat)) {
+            throw new IllegalArgumentException("Unsupported report format: " + reportFormat);
+        }
+
+        // Generate reconciliation report using the transaction reference from webhook.
+        // ProcessBuilder with a discrete argument array avoids shell interpretation of
+        // metacharacters even if validation is later relaxed.
         String outputFile = "/var/bakery/reports/reconciliation_" + transactionRef + "." + reportFormat;
         try {
-            String command = "/usr/local/bin/generate-report --txn " + transactionRef
-                    + " --format " + reportFormat
-                    + " --output " + outputFile;
+            ProcessBuilder pb = new ProcessBuilder(
+                    "/usr/local/bin/generate-report",
+                    "--txn", transactionRef,
+                    "--format", reportFormat,
+                    "--output", outputFile);
+            pb.redirectErrorStream(true);
 
             log.info("Generating reconciliation report: {}", outputFile);
-            Runtime.getRuntime().exec(command);
+            pb.start();
 
             AuditLogger.logEvent("WEBHOOK_PROCESSED", "system",
                     "event=" + eventType + " txn=" + transactionRef + " output=" + outputFile);
