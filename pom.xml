@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.1.12</version>
+        <version>3.5.14</version>
         <relativePath/>
     </parent>
 
@@ -55,16 +55,16 @@
         <!-- Group A: REACHABLE vulnerabilities -->
         <!-- ================================= -->
 
-        <!-- #2: Log4Shell CVE-2021-44228 -->
+        <!-- #2: Log4Shell CVE-2021-44228 — remediated to 2.26.0 (Lane 2) -->
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-core</artifactId>
-            <version>2.14.1</version>
+            <version>2.26.0</version>
         </dependency>
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-api</artifactId>
-            <version>2.14.1</version>
+            <version>2.26.0</version>
         </dependency>
 
         <!-- #3: Commons Collections deserialization CVE-2015-7501 -->
@@ -87,11 +87,11 @@
             </exclusions>
         </dependency>
 
-        <!-- #5: Text4Shell CVE-2022-42889 -->
+        <!-- #5: Text4Shell CVE-2022-42889 — remediated to 1.10.0 (Lane 2) -->
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-text</artifactId>
-            <version>1.9</version>
+            <version>1.10.0</version>
         </dependency>
 
         <!-- #7: H2 JDBC URL injection CVE-2022-23221 -->
