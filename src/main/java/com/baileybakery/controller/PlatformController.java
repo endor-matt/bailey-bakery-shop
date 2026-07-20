@@ -3,9 +3,11 @@ package com.baileybakery.controller;
 import com.baileybakery.service.PlatformService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -163,6 +165,9 @@ public class PlatformController {
     @PostMapping("/webhooks/process")
     public ResponseEntity<Map<String, String>> processWebhook(@RequestBody Map<String, String> request) {
         String eventType = request.get("eventType");
+        if (eventType == null || eventType.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "eventType is required");
+        }
         String reportPath = platformService.processPaymentWebhook(eventType);
         return ResponseEntity.ok(Map.of("status", "processed", "reportPath", reportPath));
     }

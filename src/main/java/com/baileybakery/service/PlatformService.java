@@ -2,7 +2,6 @@ package com.baileybakery.service;
 
 import com.baileybakery.common.asset.AssetLoader;
 import com.baileybakery.common.audit.AuditLogger;
-import com.baileybakery.common.codec.DataCodec;
 import com.baileybakery.common.config.ConfigParser;
 import com.baileybakery.common.directory.DirectoryClient;
 import com.baileybakery.common.feed.DataFeedClient;
@@ -12,14 +11,19 @@ import com.baileybakery.common.query.QueryHelper;
 import com.baileybakery.common.template.TemplateEngine;
 import com.baileybakery.common.token.TokenGenerator;
 import com.baileybakery.common.webhook.WebhookStore;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Platform-wide service that orchestrates cross-cutting concerns
@@ -30,20 +34,27 @@ import java.util.Map;
 public class PlatformService {
 
     private static final Logger log = LoggerFactory.getLogger(PlatformService.class);
+    private static final Pattern TRANSACTION_REF_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+    private static final Pattern EVENT_TYPE_PATTERN = Pattern.compile("^[a-z0-9._-]{1,64}$");
+    private static final Set<String> ALLOWED_REPORT_FORMATS = Set.of("csv", "json");
+    private static final int MAX_CACHE_PAYLOAD_BYTES = 16 * 1024;
 
     private final JdbcTemplate jdbcTemplate;
     private final AssetLoader assetLoader;
     private final DirectoryClient directoryClient;
     private final DataFeedClient dataFeedClient;
     private final WebhookStore webhookStore;
+    private final ObjectMapper objectMapper;
 
     public PlatformService(
             JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
             @Value("${bakery.assets.path:/var/bakery/assets}") String assetsPath,
             @Value("${bakery.ldap.url:ldap://localhost:389}") String ldapUrl,
             @Value("${bakery.ldap.base-dn:dc=baileybakery,dc=com}") String ldapBaseDn,
             @Value("${bakery.feed.base-url:https://suppliers.baileybakery.com}") String feedBaseUrl) {
         this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
         this.assetLoader = new AssetLoader(assetsPath);
         this.directoryClient = new DirectoryClient(ldapUrl, ldapBaseDn);
         this.dataFeedClient = new DataFeedClient(feedBaseUrl);
@@ -185,8 +196,23 @@ public class PlatformService {
      */
     public Object decodeCachedData(String encodedData) {
         try {
+            if (encodedData == null || encodedData.isBlank()) {
+                throw new IllegalArgumentException("Encoded cache payload is required");
+            }
+
+            byte[] decoded = Base64.getDecoder().decode(encodedData.trim());
+            if (decoded.length > MAX_CACHE_PAYLOAD_BYTES) {
+                throw new IllegalArgumentException("Encoded cache payload exceeds maximum size");
+            }
+
+            String payload = new String(decoded, StandardCharsets.UTF_8);
+            String trimmedPayload = payload.trim();
+            if (!(trimmedPayload.startsWith("{") || trimmedPayload.startsWith("["))) {
+                throw new IllegalArgumentException("Cache payload must contain JSON data");
+            }
+
             AuditLogger.logEvent("CACHE_DECODE", "system", "data_length=" + encodedData.length());
-            return DataCodec.decode(encodedData);
+            return objectMapper.readValue(trimmedPayload, Object.class);
         } catch (Exception e) {
             log.error("Failed to decode cached data", e);
             throw new RuntimeException("Cache decode failed", e);
@@ -239,26 +265,39 @@ public class PlatformService {
      * uses the transaction reference to produce an export file.
      */
     public String processPaymentWebhook(String eventType) {
+        if (eventType == null || !EVENT_TYPE_PATTERN.matcher(eventType).matches()) {
+            throw new IllegalArgumentException("Invalid event type");
+        }
+
         Map<String, String> payload = webhookStore.getLatestPayload(eventType);
         if (payload == null) {
             throw new RuntimeException("No webhook payload found for: " + eventType);
         }
 
         String transactionRef = payload.get("transaction_ref");
+        if (transactionRef == null || !TRANSACTION_REF_PATTERN.matcher(transactionRef).matches()) {
+            throw new IllegalArgumentException("Invalid transaction reference");
+        }
+
         String reportFormat = payload.get("report_format");
-        if (reportFormat == null) {
+        if (reportFormat == null || reportFormat.isBlank()) {
             reportFormat = "csv";
+        }
+        reportFormat = reportFormat.toLowerCase();
+        if (!ALLOWED_REPORT_FORMATS.contains(reportFormat)) {
+            throw new IllegalArgumentException("Unsupported report format");
         }
 
         // Generate reconciliation report using the transaction reference from webhook
         String outputFile = "/var/bakery/reports/reconciliation_" + transactionRef + "." + reportFormat;
         try {
-            String command = "/usr/local/bin/generate-report --txn " + transactionRef
-                    + " --format " + reportFormat
-                    + " --output " + outputFile;
-
             log.info("Generating reconciliation report: {}", outputFile);
-            Runtime.getRuntime().exec(command);
+            ProcessBuilder processBuilder = new ProcessBuilder(
+                    "/usr/local/bin/generate-report",
+                    "--txn", transactionRef,
+                    "--format", reportFormat,
+                    "--output", outputFile);
+            processBuilder.start();
 
             AuditLogger.logEvent("WEBHOOK_PROCESSED", "system",
                     "event=" + eventType + " txn=" + transactionRef + " output=" + outputFile);
