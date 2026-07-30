@@ -143,7 +143,7 @@ jobs:
       - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
 
       - name: Sign ${{ matrix.image }} image with Endor Labs
-        uses: endorlabs/github-action/sign@main
+        uses: endorlabs/github-action/sign@f46ffb04c928a9c9c356f9627bd60b710ed0963e
         with:
           namespace: ${{ env.ENDOR_NAMESPACE }}
           artifact_name: "${{ env.IMAGE_BASE }}/${{ matrix.image }}@${{ matrix.digest }}"
@@ -170,7 +170,7 @@ jobs:
           echo "sha256=$JAR_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Sign JAR with Endor Labs
-        uses: endorlabs/github-action/sign@main
+        uses: endorlabs/github-action/sign@f46ffb04c928a9c9c356f9627bd60b710ed0963e
         with:
           namespace: ${{ env.ENDOR_NAMESPACE }}
           artifact_name: "${{ needs.build.outputs.jar_name }}@sha256:${{ steps.jar-digest.outputs.sha256 }}"
@@ -227,14 +227,14 @@ jobs:
           echo "sha256=$VEX_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Sign SBOM with Endor Labs
-        uses: endorlabs/github-action/sign@main
+        uses: endorlabs/github-action/sign@f46ffb04c928a9c9c356f9627bd60b710ed0963e
         with:
           namespace: ${{ env.ENDOR_NAMESPACE }}
           artifact_name: "bailey-bakery-sbom-${{ needs.build.outputs.version }}.json@sha256:${{ steps.sbom-digest.outputs.sha256 }}"
           enable_github_action_token: true
 
       - name: Sign VEX with Endor Labs
-        uses: endorlabs/github-action/sign@main
+        uses: endorlabs/github-action/sign@f46ffb04c928a9c9c356f9627bd60b710ed0963e
         with:
           namespace: ${{ env.ENDOR_NAMESPACE }}
           artifact_name: "bailey-bakery-vex-${{ needs.build.outputs.version }}.json@sha256:${{ steps.vex-digest.outputs.sha256 }}"
@@ -277,7 +277,7 @@ jobs:
       - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
 
       - name: Verify ${{ matrix.image }} signature
-        uses: endorlabs/github-action/verify@main
+        uses: endorlabs/github-action/verify@f46ffb04c928a9c9c356f9627bd60b710ed0963e
         with:
           namespace: ${{ env.ENDOR_NAMESPACE }}
           artifact_name: "${{ env.IMAGE_BASE }}/${{ matrix.image }}@${{ matrix.digest }}"
@@ -304,7 +304,7 @@ jobs:
           echo "sha256=$JAR_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Verify JAR signature
-        uses: endorlabs/github-action/verify@main
+        uses: endorlabs/github-action/verify@f46ffb04c928a9c9c356f9627bd60b710ed0963e
         with:
           namespace: ${{ env.ENDOR_NAMESPACE }}
           artifact_name: "${{ needs.build.outputs.jar_name }}@sha256:${{ steps.jar-digest.outputs.sha256 }}"

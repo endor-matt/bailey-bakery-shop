@@ -5,8 +5,8 @@ on:
   issue_comment:
     types: [created]
 
-permissions: write-all
-
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -33,7 +33,7 @@ jobs:
           echo "Processing: $COMMENT"
 
       - name: Label PR by Title
-        uses: actions/github-script@v6
+        uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410
         with:
           script: |
             const title = context.payload.pull_request.title;
@@ -61,7 +61,7 @@ jobs:
         run: mvn clean package -DskipTests
 
       - name: Upload
-        uses: actions/upload-artifact@v2
+        uses: actions/upload-artifact@82c141cc518b40d92cc801eee768e7aafc9c2fa2
         with:
           name: build
           path: .
